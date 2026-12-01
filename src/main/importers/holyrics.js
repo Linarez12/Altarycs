@@ -38,7 +38,7 @@ function sniff(buf, name = '') {
   if (buf[0] === 0xac && buf[1] === 0xed) return 'java';
   if (buf.length > 16 && buf.slice(0, 15).toString() === 'SQLite format 3') return 'sqlite';
   if (buf.length > 262 && buf.slice(257, 262).toString() === 'ustar') return 'tar';
-  const head = buf.slice(0, 400).toString('utf8').replace(/^﻿/, '').trimStart();
+  const head = buf.slice(0, 400).toString('utf8').replace(/^\uFEFF/, '').trimStart();
   if (head[0] === '{' || head[0] === '[') return 'json';
   if (head.startsWith('<')) return 'xml';
   const ext = path.extname(name).toLowerCase();
@@ -50,6 +50,45 @@ function sniff(buf, name = '') {
   const bin = [...sample].filter(b => b === 0 || (b < 9)).length;
   return bin ? 'binary' : 'text';
 }
+
+// Medios reconocidos por su contenido (Holyrics guarda imágenes como ".arquivo" sin extensión real)
+function mediaMagic(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { kind: 'image', ext: '.jpg' };
+  if (buf[0] === 0x89 && buf.slice(1, 4).toString() === 'PNG') return { kind: 'image', ext: '.png' };
+  if (buf.slice(0, 3).toString() === 'GIF') return { kind: 'image', ext: '.gif' };
+  if (buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP') return { kind: 'image', ext: '.webp' };
+  if (buf.slice(4, 8).toString() === 'ftyp') return { kind: 'video', ext: '.mp4' };
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return { kind: 'video', ext: '.webm' };
+  if (buf.slice(0, 3).toString() === 'ID3') return { kind: 'audio', ext: '.mp3' };
+  return null;
+}
+
+// Archivos internos de Holyrics que no hay que importar (cachés, copias de recuperación, el
+// propio programa, plugins…). Se cuentan aparte para que el reporte no se llene de "no reconocidos".
+const INTERNAL = [
+  /(^|\/)cache-theme-bg\//i, /(^|\/)my-videos-img\//i, /(^|\/)recovery-files\//i, /(^|\/)set_hly_bkps\//i,
+  /\.class$/i, /(^|\/)META-INF\//i, /\/com\/limagiran\//i, /\.tmp(\/|$)/i, /(^|\/)ffmpeg(\.exe)?$/i, /\.(exe|dll|jar|so|dylib)$/i,
+  /(^|\/)thumbs?(_bkp)?\.db$/i, /thumbCache\d*\.hly$/i, /_hash\.dat$/i, /\.update$/i, /(^|\/)updates\.dat$/i, /(^|\/)backup_bib\//i,
+  /\.properties$/i, /(^|\/)hotkeyProfile\.hly$/i
+];
+const isInternal = name => INTERNAL.some(re => re.test(name));
+
+// Holyrics guarda varios archivos .hly en formatos propios: probamos las codificaciones más comunes
+function tryDecodeVariants(buf) {
+  const out = [];
+  const push = (label, b) => { if (b && b.length) out.push({ label, buf: b }); };
+  try { push('gzip', zlib.gunzipSync(buf)); } catch {}
+  try { push('zlib', zlib.inflateSync(buf)); } catch {}
+  try { push('deflate', zlib.inflateRawSync(buf)); } catch {}
+  if (buf.length > 4 && buf[1] === 0 && buf[3] === 0) push('utf16le', Buffer.from(buf.toString('utf16le'), 'utf8'));
+  if (buf.length > 4 && buf[0] === 0 && buf[2] === 0) { const sw = Buffer.from(buf); sw.swap16(); push('utf16be', Buffer.from(sw.toString('utf16le'), 'utf8')); }
+  const txt = buf.toString('latin1').trim();
+  if (/^[A-Za-z0-9+/=\r\n]{40,}$/.test(txt)) { try { push('base64', Buffer.from(txt, 'base64')); } catch {} }
+  return out;
+}
+
+const hex = (buf, n = 16) => [...buf.slice(0, n)].map(b => b.toString(16).padStart(2, '0')).join(' ');
 
 // ---------- Cabecera "Título: …" de Holyrics ----------
 const HEADER_LINE = /^\s*(t[ií]tulo|title|artista|artist|autor|author|compositor|tom|tono|key|bpm|tempo|ordem|orden|anota[çc][ãa]o|nota|copyright)\s*:\s*(.*)$/i;
@@ -148,7 +187,7 @@ function isHolyricsJson(data) { return (Array.isArray(data) ? data : [data]).som
 
 // ---------- .txt ----------
 function songFromTxt(text, filename) {
-  const t = String(text).replace(/^﻿/, '').replace(/\r/g, '');
+  const t = String(text).replace(/^\uFEFF/, '').replace(/\r/g, '');
   const blocks = t.split(/\n\s*\n/);
   const head = readHeader(blocks[0]);
   const sections = parseLyrics(head ? blocks.slice(1).join('\n\n') : t);
@@ -223,7 +262,9 @@ function* tarEntries(buf) {
 class HolyricsImporter {
   constructor() { this.reset(); }
   reset() {
-    this.result = { songs: [], playlists: [], media: [], bibles: [], unknown: [], warnings: [], files: 0, entries: [], containers: [] };
+    this.result = { songs: [], playlists: [], media: [], bibles: [], unknown: [], warnings: [], files: 0, entries: [], containers: [],
+      internal: 0, internalBytes: 0, holyricsBibles: [], dupMedia: 0, schemas: [], samples: [] };
+    this._mediaKeys = new Set();
     this._zipFiles = new Set();
   }
 
@@ -250,6 +291,10 @@ class HolyricsImporter {
       mediaImages: r.media.filter(m => m.kind === 'image').length,
       mediaVideos: r.media.filter(m => m.kind === 'video').length,
       mediaAudios: r.media.filter(m => m.kind === 'audio').length,
+      videoBytes: r.media.filter(m => m.kind === 'video').reduce((a, m) => a + (m.size || 0), 0),
+      internal: r.internal, dupMedia: r.dupMedia,
+      holyricsBibles: r.holyricsBibles.map(b => b.name),
+      canSample: r.samples.length > 0,
       unknown: r.unknown.slice(0, 200), unknownCount: r.unknown.length,
       warnings: r.warnings.slice(0, 200),
       sample: r.songs.slice(0, 12).map(s => ({ title: s.title, artist: s.artist, sections: s.sections.length }))
@@ -261,9 +306,18 @@ class HolyricsImporter {
     const r = this.result;
     const lines = [`Altarycs — diagnóstico de respaldo de Holyrics (${new Date().toISOString()})`, `Contenedores: ${r.containers.join(', ') || '—'}`,
       `Canciones: ${r.songs.length} • Listas: ${r.playlists.length} • Biblias: ${r.bibles.length} • Medios: ${r.media.length} • No reconocidos: ${r.unknown.length}`, '', 'ARCHIVOS:'];
+    lines.splice(3, 0, `Internos de Holyrics omitidos: ${r.internal} • Medios duplicados omitidos: ${r.dupMedia} • Biblias propias de Holyrics (.bib): ${r.holyricsBibles.length}`);
+    if (r.schemas.length) { lines.push('ESTRUCTURA DE BASES SQLITE:'); for (const sc of r.schemas) lines.push(`  ${sc}`); lines.push(''); lines.push('ARCHIVOS:'); }
     for (const e of r.entries) lines.push(`${e.kind.padEnd(16)} ${String(e.size).padStart(11)}  ${e.name}${e.note ? '  — ' + e.note : ''}`);
     if (r.warnings.length) lines.push('', 'AVISOS:', ...r.warnings);
     return lines.join('\n');
+  }
+
+  // Agrega un medio evitando duplicados (Holyrics guarda la misma imagen en varias carpetas)
+  _addMedia(m, key) {
+    if (key && this._mediaKeys.has(key)) { this.result.dupMedia++; return; }
+    if (key) this._mediaKeys.add(key);
+    this.result.media.push(m);
   }
 
   async _visitPath(p) {
@@ -290,7 +344,24 @@ class HolyricsImporter {
             if (/\/$/.test(entry.fileName)) return zip.readEntry();
             const k = kindOf(entry.fileName);
             this.result.files++;
-            if (k) { this.log(entry.fileName, entry.uncompressedSize, k); this.result.media.push({ kind: k, name: path.basename(entry.fileName), zipFile: file, zipEntry: entry.fileName }); return zip.readEntry(); }
+            const fname = entry.fileName;
+            // Archivos útiles para soporte técnico (se pueden exportar como muestra)
+            if (/(^|\/)files\/(database\.db|[^/]+\.hly|default\/[^/]+|dictionary\/settings\.sc)$/i.test(fname) && entry.uncompressedSize < 40 * 1024 * 1024 && !/thumbCache/i.test(fname))
+              this.result.samples.push({ zipFile: file, entry: fname, size: entry.uncompressedSize });
+            if (isInternal(fname)) { this.result.internal++; this.result.internalBytes += entry.uncompressedSize; return zip.readEntry(); }
+            // Biblias en el formato propio de Holyrics (.bib): se anotan (formato aún no publicado)
+            if (/\.bib2?$/i.test(fname)) {
+              const nm = path.basename(fname).replace(/\.bib2?$/i, '');
+              if (!this.result.holyricsBibles.some(b => b.name === nm)) { this.result.holyricsBibles.push({ name: nm, entry: fname, zipFile: file, size: entry.uncompressedSize }); if (/rv1960|nvi|ntv|lbla/i.test(nm) && !this.result.samples.some(x => /\.bib/.test(x.entry))) this.result.samples.push({ zipFile: file, entry: fname, size: entry.uncompressedSize }); }
+              this.log(fname, entry.uncompressedSize, 'biblia-holyrics'); return zip.readEntry();
+            }
+            if (k) { this.log(fname, entry.uncompressedSize, k); this._addMedia({ kind: k, name: path.basename(fname), zipFile: file, zipEntry: fname, size: entry.uncompressedSize }, `${entry.crc32}:${entry.uncompressedSize}`); return zip.readEntry(); }
+            // Medios sin extensión conocida (p. ej. my-images/123.arquivo): mirar los primeros bytes
+            if (entry.uncompressedSize > 1024) {
+              const head = await new Promise((res, rej) => zip.openReadStream(entry, (e, s) => { if (e) return rej(e); let got = Buffer.alloc(0); s.on('data', c => { got = Buffer.concat([got, c]); if (got.length >= 32) { s.destroy(); res(got); } }); s.on('end', () => res(got)); s.on('error', () => res(got)); }));
+              const mm = mediaMagic(head);
+              if (mm) { const nm = path.basename(fname).replace(/\.[^.]+$/, '') + mm.ext; this.log(fname, entry.uncompressedSize, mm.kind, 'detectado por contenido'); this._addMedia({ kind: mm.kind, name: nm, zipFile: file, zipEntry: fname, size: entry.uncompressedSize }, `${entry.crc32}:${entry.uncompressedSize}`); return zip.readEntry(); }
+            }
             const ext = path.extname(entry.fileName).toLowerCase();
             if (UNSUPPORTED_MEDIA_EXT.includes(ext)) { this.log(entry.fileName, entry.uncompressedSize, 'media-no-soport.'); this.result.warnings.push(`Formato no compatible (convertilo a MP4/JPG/MP3): ${entry.fileName}`); return zip.readEntry(); }
             if (entry.uncompressedSize > MAX_TEXT_ENTRY) { this.log(entry.fileName, entry.uncompressedSize, 'omitido', 'muy grande'); return zip.readEntry(); }
@@ -347,7 +418,12 @@ class HolyricsImporter {
           if (!songs.length && !titles.length) this.result.unknown.push(`${name} (objeto Java sin canciones)`);
           return;
         }
-        case 'json': return this._visitJson(JSON.parse(buf.toString('utf8').replace(/^﻿/, '')), name, buf.length);
+        case 'json': {
+          let data;
+          try { data = JSON.parse(buf.toString('utf8').replace(/^\uFEFF/, '')); }
+          catch { return this._tryDecoded(buf, name, depth); }
+          return this._visitJson(data, name, buf.length);
+        }
         case 'xml': return this._visitXml(buf.toString('utf8'), name, buf.length);
         case 'txt': case 'text': {
           const song = songFromTxt(buf.toString('utf8'), name);
@@ -356,12 +432,29 @@ class HolyricsImporter {
           return;
         }
         case 'unsupported-media': this.log(name, buf.length, 'media-no-soport.'); this.result.warnings.push(`Formato no compatible (convertilo a MP4/JPG/MP3): ${base}`); return;
+        case 'binary': return this._tryDecoded(buf, name, depth);
         default: this.log(name, buf.length, type); this.result.unknown.push(name);
       }
     } catch (e) {
       this.log(name, buf.length, type, 'error: ' + e.message);
       this.result.warnings.push(`No se pudo leer ${base}: ${e.message}`);
     }
+  }
+
+  // Archivos con formato propio: probar descomprimir / otras codificaciones antes de rendirse
+  async _tryDecoded(buf, name, depth) {
+    for (const v of tryDecodeVariants(buf)) {
+      const t = sniff(v.buf, name);
+      if (['json', 'java', 'sqlite', 'zip', 'xml', 'tar'].includes(t)) {
+        if (t === 'json') { try { JSON.parse(v.buf.toString('utf8').replace(/^\uFEFF/, '')); } catch { continue; } }
+        this.log(name, buf.length, 'decodificado', v.label + ' → ' + t);
+        return this._visitBuffer(v.buf, name + `#${v.label}`, depth + 1, true);
+      }
+    }
+    const mm = mediaMagic(buf);
+    if (mm) { this.log(name, buf.length, mm.kind, 'detectado por contenido'); this._addMedia({ kind: mm.kind, name: path.basename(name).replace(/\.[^.]+$/, '') + mm.ext, buffer: buf, size: buf.length }); return; }
+    this.log(name, buf.length, /\.hly$/i.test(name) ? 'holyrics-propio' : 'binary', 'inicio: ' + hex(buf));
+    this.result.unknown.push(name);
   }
 
   _visitJson(data, name, size) {
@@ -421,6 +514,10 @@ class HolyricsImporter {
       for (const t of tables) {
         const colsRes = db.exec(`PRAGMA table_info("${t.replace(/"/g, '""')}")`)[0];
         const cols = colsRes ? colsRes.values.map(v => String(v[1])) : [];
+        const count = db.exec(`SELECT COUNT(*) FROM "${t}"`)[0]?.values[0][0] ?? '?';
+        const first = db.exec(`SELECT * FROM "${t}" LIMIT 1`)[0];
+        const types = first ? first.values[0].map(v => v instanceof Uint8Array ? `blob(${v.length}b: ${hex(Buffer.from(v), 8)})` : typeof v === 'string' ? `texto(${v.length})` : typeof v) : [];
+        this.result.schemas.push(`${path.basename(name)} › ${t} (${count} filas): ${cols.map((c, i) => `${c}:${types[i] || '?'}`).join(', ')}`);
         const lc = cols.map(c => c.toLowerCase());
         const pick = (...names) => cols[lc.findIndex(c => names.includes(c))];
         // Biblia: libro/capítulo/versículo/texto
@@ -455,7 +552,18 @@ class HolyricsImporter {
           // JSON guardado en cualquier columna (almacenes clave/valor)
           if (!song) for (const v of row) {
             if (typeof v === 'string' && v.length > 20 && /^\s*\{/.test(v)) { try { const j = JSON.parse(v); if (looksLikeSong(j)) { song = songFromAny(j); break; } } catch {} }
-            else if (v instanceof Uint8Array && v[0] === 0xac && v[1] === 0xed) { try { const r = fromJava(Buffer.from(v)); if (r.songs[0]) { song = r.songs[0]; break; } } catch {} }
+            else if (v instanceof Uint8Array && v.length > 16) {
+              // BLOB: puede ser Java, JSON comprimido, etc.
+              const cands = [{ buf: Buffer.from(v) }, ...tryDecodeVariants(Buffer.from(v))];
+              for (const c of cands) {
+                const tt = sniff(c.buf);
+                try {
+                  if (tt === 'java') { const r = fromJava(c.buf); if (r.songs[0]) { song = r.songs[0]; break; } }
+                  if (tt === 'json') { const j = JSON.parse(c.buf.toString('utf8').replace(/^\uFEFF/, '')); if (looksLikeSong(j)) { song = songFromAny(j); break; } }
+                } catch {}
+              }
+              if (song) break;
+            }
           }
           if (song) { this.result.songs.push(song); found.songs++; }
         }
@@ -466,7 +574,7 @@ class HolyricsImporter {
   }
 
   // ---------- Importar ----------
-  async commit({ store, media, bibles, mode = 'skip', importMedia = true, importPlaylists = true, importBibles = true, group = 'Holyrics', onProgress } = {}) {
+  async commit({ store, media, bibles, mode = 'skip', importMedia = true, importVideos = true, importPlaylists = true, importBibles = true, group = 'Holyrics', onProgress } = {}) {
     const r = this.result;
     const report = { songsImported: 0, songsSkipped: 0, songsReplaced: 0, playlistsImported: 0, biblesImported: 0, mediaImported: 0, mediaFailed: 0, missingInPlaylists: 0, warnings: [...r.warnings] };
     const index = new Map(store.all('songs').map(s => [norm(s.title) + '|' + norm(s.artist), s]));
@@ -495,8 +603,9 @@ class HolyricsImporter {
     if (importMedia) {
       const zips = new Map();
       let n = 0;
-      for (const m of r.media) {
-        onProgress?.(++n, r.media.length);
+      const list = r.media.filter(m => importVideos || m.kind !== 'video');
+      for (const m of list) {
+        onProgress?.(++n, list.length);
         try {
           const role = m.kind === 'audio' ? 'audio' : 'background';
           if (m.path) await media.importFile(m.path, { source: 'holyrics', role });
@@ -511,6 +620,26 @@ class HolyricsImporter {
     report.unknownCount = r.unknown.length;
     this.reset();
     return report;
+  }
+
+  // Copia los archivos clave del respaldo (base de datos, configuraciones .hly, una Biblia .bib)
+  // a un .zip pequeño, para poder analizar el formato interno de esta versión de Holyrics.
+  async exportSamples(dest) {
+    const AdmZip = require('adm-zip');
+    const out = new AdmZip();
+    const zips = new Map();
+    let n = 0;
+    for (const sm of this.result.samples.slice(0, 40)) {
+      try {
+        const st = await this._zipStream(zips, sm.zipFile, sm.entry);
+        const chunks = []; for await (const c of st) chunks.push(c);
+        out.addFile(sm.entry.replace(/^.*?files\//, 'files/'), Buffer.concat(chunks)); n++;
+      } catch {}
+    }
+    for (const z of zips.values()) z.close();
+    out.addFile('LEEME.txt', Buffer.from('Muestras del respaldo de Holyrics para que Altarycs aprenda a leer canciones y Biblias de esta versión.\n\n' + this.diagnostic()));
+    out.writeZip(dest);
+    return n;
   }
 
   // Abre (una vez por archivo) el zip y devuelve un flujo para la entrada pedida

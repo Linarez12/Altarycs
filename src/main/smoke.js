@@ -135,7 +135,7 @@ exports.run = async ({ win, api, store, live, toggleOutput, dir }) => {
     await w.webContents.executeJavaScript(`window.__go('songs', { songId: '${'${first.id}'}' })`.replace('${first.id}', first.id));
     await wait(1300); await shot(w, path.join(dir, '16-editor-cancion.png'));
     // Importador de Holyrics: análisis y reporte
-    const fixture = path.join(__dirname, '..', '..', 'test', 'fixtures', 'respaldo-holyrics.zip');
+    const fixture = path.join(__dirname, '..', '..', 'test', 'fixtures', process.env.ALTARYCS_FIXTURE || 'respaldo-holyrics.zip');
     await w.webContents.executeJavaScript(`window.__go('import')`); await wait(800);
     await w.webContents.executeJavaScript(`window.__importPaths(${JSON.stringify([fixture])})`); await wait(1500);
     await shot(w, path.join(dir, '17-import-reporte-previo.png'));

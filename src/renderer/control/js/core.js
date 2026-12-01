@@ -1,5 +1,8 @@
 // Utilidades de la interfaz de control: creación de elementos, íconos, estado global,
 // avisos (toasts), ventanas modales y llamadas al proceso principal.
+// Las vistas usan .append() con elementos opcionales (cond ? h(...) : null): nunca mostrar "null"
+const _append = Element.prototype.append;
+Element.prototype.append = function (...kids) { return _append.apply(this, kids.filter(k => k != null && k !== false)); };
 export const api = window.altarycs;
 export const call = (m, ...a) => api.call(m, ...a);
 

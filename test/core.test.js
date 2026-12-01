@@ -156,3 +156,16 @@ test('Sugerencias de la Biblia mientras se escribe', () => {
   assert.ok(b.suggest('rv1909', 'juan 3:1').every(x => /^Juan 3:1/.test(x.label)));
   assert.strictEqual(b.suggest('rv1909', 'amor de dios')[0].label, 'Juan 5:42'); // frase exacta primero
 });
+
+test('Holyrics .hbac real (v2.30): omite internos, detecta .arquivo, evita duplicados, anota .bib y prepara muestras', async () => {
+  const imp = new HolyricsImporter();
+  const s = await imp.analyze([path.join(__dirname, 'fixtures', 'respaldo-estructura-real.hbac')]);
+  assert.strictEqual(s.mediaImages, 1, 'la misma imagen en dos carpetas cuenta una vez');
+  assert.strictEqual(s.dupMedia, 1);
+  assert.ok(s.internal >= 3);
+  assert.deepStrictEqual(s.holyricsBibles, ['es_rv1960']);
+  assert.ok(s.canSample);
+  assert.match(imp.diagnostic(), /database\.db › music \(1 filas\): id:number, data:blob/);
+  const out = path.join(require('os').tmpdir(), 'muestras-test.zip');
+  assert.ok(await imp.exportSamples(out) >= 3);
+});

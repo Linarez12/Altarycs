@@ -434,6 +434,13 @@ const api = {
   },
   'holyrics.analyze': async paths => { const r = await holyrics.analyze(paths); return holyrics.summary(store.all('songs')) || r; },
   'holyrics.commit': async opts => { const r = await holyrics.commit({ store, media, bibles, ...opts, onProgress: (d, n) => win.control?.webContents.send('import:progress', { done: d, total: n }) }); notify('store', 'all'); return r; },
+  'holyrics.samples': async () => {
+    const r = await dialog.showSaveDialog(win.control, { defaultPath: 'muestras-holyrics-para-altarycs.zip', filters: [{ name: 'ZIP', extensions: ['zip'] }] });
+    if (r.canceled) return null;
+    const n = await holyrics.exportSamples(r.filePath);
+    shell.showItemInFolder(r.filePath);
+    return { file: r.filePath, files: n, size: fs.statSync(r.filePath).size };
+  },
   'holyrics.diagnostic': async () => {
     const r = await dialog.showSaveDialog(win.control, { defaultPath: 'diagnostico-respaldo-holyrics.txt', filters: [{ name: 'Texto', extensions: ['txt'] }] });
     if (r.canceled) return null;
