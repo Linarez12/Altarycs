@@ -41,12 +41,26 @@ export function itemTitle(it) {
   if (it.type === 'media') return mediaById(it.refId)?.name || '(medio eliminado)';
   return it.title || 'Elemento';
 }
-const TYPE_LABEL = { song: 'Canción', bible: 'Biblia', presentation: 'Presentación', media: 'Medio', text: 'Texto' };
+const TYPE_LABEL = { song: 'Canción', bible: 'Biblia', presentation: 'Presentación', media: 'Medio', text: 'Texto', title: '' };
 export function specOf(it) {
   if (it.type === 'bible') return { kind: 'bible', ...it.ref };
   if (it.type === 'text') return { kind: 'text', text: it.text, title: it.title };
+  if (it.type === 'title') return { kind: 'title' };
   return { kind: it.type, id: it.refId };
 }
+
+// ---- Favoritos (barra de acceso rápido, como en Holyrics) ----
+const favKey = f => JSON.stringify([f.type, f.refId || null, f.ref || null, f.text || null]);
+export function isFavorite(entry) { return (S.settings.favorites || []).some(f => favKey(f) === favKey(entry)); }
+export async function toggleFavorite(entry) {
+  const favs = [...(S.settings.favorites || [])];
+  const i = favs.findIndex(f => favKey(f) === favKey(entry));
+  if (i >= 0) favs.splice(i, 1); else favs.push({ ...entry, title: entry.title || itemTitle(entry) });
+  S.settings = await call('settings.set', { favorites: favs });
+  toast(i >= 0 ? 'Quitado de favoritos' : 'Agregado a favoritos ★', 'ok', 1300);
+  emit('favorites');
+}
+export const fmtTime = sec => { sec = Math.max(0, Math.floor(sec || 0)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
 
 export async function setPreview(spec, index = 0) {
   const item = await call('item.build', spec);
@@ -92,12 +106,14 @@ export async function render(root) {
     return q.split(' ').every(w => s._n.includes(w) || s._l.includes(w));
   }
 
-  function liRow({ title, sub, active, onclick, ondblclick, onadd, draggable, ondragstart, thumb }) {
+  function liRow({ title, sub, active, onclick, ondblclick, onadd, draggable, ondragstart, thumb, fav }) {
     return h('div.li', { tabindex: 0, class: active ? 'sel' : '', onclick, ondblclick, draggable, ondragstart,
       onkeydown: e => { if (e.key === 'Enter') { e.stopPropagation(); ondblclick?.(); } if (e.key === 'ArrowDown') { e.preventDefault(); e.currentTarget.nextElementSibling?.focus(); } if (e.key === 'ArrowUp') { e.preventDefault(); (e.currentTarget.previousElementSibling || search).focus(); } } },
       thumb || icon('music', 15),
       h('div.t', h('b', title), sub ? h('small', sub) : null),
-      onadd ? h('div.acts', h('button.icon-btn', { title: 'Agregar a la lista del servicio', onclick: e => { e.stopPropagation(); onadd(); } }, icon('plus', 16))) : null);
+      onadd || fav ? h('div.acts',
+        fav ? h('button.icon-btn', { class: isFavorite(fav) ? 'on' : '', title: 'Favorito', onclick: e => { e.stopPropagation(); toggleFavorite(fav); } }, icon('star', 15)) : null,
+        onadd ? h('button.icon-btn', { title: 'Agregar a la lista del servicio', onclick: e => { e.stopPropagation(); onadd(); } }, icon('plus', 16)) : null) : null);
   }
 
   async function renderLibrary() {
@@ -117,7 +133,7 @@ export async function render(root) {
         libList.appendChild(liRow({
           title: s.title, sub: s.artist, active: S.preview?.spec?.kind === 'song' && S.preview.spec.id === s.id,
           onclick: () => setPreview({ kind: 'song', id: s.id }), ondblclick: () => sendLive({ kind: 'song', id: s.id }),
-          onadd: () => addToPlaylist({ type: 'song', refId: s.id }),
+          onadd: () => addToPlaylist({ type: 'song', refId: s.id }), fav: { type: 'song', refId: s.id, title: s.title },
           draggable: true, ondragstart: e => e.dataTransfer.setData('text/altarycs', JSON.stringify({ type: 'song', refId: s.id }))
         }));
       }
@@ -146,7 +162,7 @@ export async function render(root) {
       for (const p of list) libList.appendChild(liRow({
         title: p.title, sub: `${p.slides?.length || 0} diapositivas`, thumb: icon('slides', 15), active: S.preview?.spec?.id === p.id,
         onclick: () => setPreview({ kind: 'presentation', id: p.id }), ondblclick: () => sendLive({ kind: 'presentation', id: p.id }),
-        onadd: () => addToPlaylist({ type: 'presentation', refId: p.id }),
+        onadd: () => addToPlaylist({ type: 'presentation', refId: p.id }), fav: { type: 'presentation', refId: p.id, title: p.title },
         draggable: true, ondragstart: e => e.dataTransfer.setData('text/altarycs', JSON.stringify({ type: 'presentation', refId: p.id }))
       }));
     }
@@ -163,6 +179,15 @@ export async function render(root) {
     if (!pl.items?.length) plList.appendChild(h('div.empty', 'Arrastrá canciones aquí o usá el botón + de la biblioteca.'));
     const live = S.live;
     pl.items.forEach((it, i) => {
+      if (it.type === 'title') { // separador / título de sección dentro de la lista
+        const row = h('div.li.pl-title', { draggable: true,
+          ondragstart: e => e.dataTransfer.setData('text/altarycs-idx', String(i)),
+          ondragover: e => { e.preventDefault(); row.classList.add('drag-over'); }, ondragleave: () => row.classList.remove('drag-over'),
+          ondrop: e => { e.preventDefault(); e.stopPropagation(); row.classList.remove('drag-over'); dropOn(e, i); } },
+          icon('heading', 14), h('div.t', h('b', it.title || 'Sección')),
+          h('div.acts', h('button.icon-btn', { title: 'Quitar', onclick: e => { e.stopPropagation(); removeAt(i); } }, icon('trash', 15))));
+        plList.appendChild(row); return;
+      }
       const spec = specOf(it);
       const onAir = live?.item && ((it.type === 'song' || it.type === 'presentation' || it.type === 'media') ? live.item.id === it.refId : it.type === 'bible' && live.item.kind === 'bible' && live.item.title === it.title);
       const isPrev = S.preview && JSON.stringify(S.preview.spec) === JSON.stringify(spec);
@@ -174,9 +199,10 @@ export async function render(root) {
         ondragover: e => { e.preventDefault(); row.classList.add('drag-over'); }, ondragleave: () => row.classList.remove('drag-over'),
         ondrop: e => { e.preventDefault(); e.stopPropagation(); row.classList.remove('drag-over'); dropOn(e, i); } },
         h('span.num', i + 1), h('div.thumb', { style: bgStyle(thumbMedia) }),
-        h('div.t', h('b', itemTitle(it)), h('small', TYPE_LABEL[it.type] + (song ? ` (${(song.sections || []).length} secciones)` : ''))),
+        h('div.t', h('b', itemTitle(it)), h('small', (it.type === 'media' ? ({ audio: 'Audio', video: 'Video', image: 'Imagen' }[mediaById(it.refId)?.type] || 'Medio') : TYPE_LABEL[it.type]) + (song ? ` (${(song.sections || []).length} secciones)` : ''))),
         onAir ? h('span.rec', { title: 'En vivo' }) : null,
         h('div.acts',
+          h('button.icon-btn', { title: 'Favorito', class: isFavorite(it) ? 'on' : '', onclick: e => { e.stopPropagation(); toggleFavorite({ type: it.type, refId: it.refId, ref: it.ref, text: it.text, title: itemTitle(it) }); } }, icon('star', 15)),
           h('button.icon-btn', { title: 'Subir', onclick: e => { e.stopPropagation(); move(i, -1); } }, icon('up', 15)),
           h('button.icon-btn', { title: 'Quitar', onclick: e => { e.stopPropagation(); removeAt(i); } }, icon('trash', 15))));
       plList.appendChild(row);
@@ -203,7 +229,8 @@ export async function render(root) {
       ['Texto rápido…', quickText],
       ['Lectura bíblica…', () => window.__go('bible')],
       ['Presentación / anuncios…', () => window.__go('presentations')],
-      ['Imagen o video…', () => window.__go('media')]
+      ['Imagen, video o audio…', () => window.__go('media')],
+      ['Título / separador…', async () => { const { prompt } = await import('../core.js'); const t = await prompt('Título en la lista', 'Ej.: Alabanza, Ofrenda, Palabra', 'Alabanza'); if (t) addToPlaylist({ type: 'title', title: t }); }]
     ];
     const menu = h('div.panel', { style: { position: 'fixed', left: ev.clientX + 'px', top: ev.clientY + 'px', zIndex: 50, padding: '6px', boxShadow: 'var(--shadow)', width: '220px' } },
       items.map(([l, fn]) => h('div.li', { onclick: () => { menu.remove(); fn(); } }, l)));
@@ -295,9 +322,12 @@ export async function render(root) {
         h('div.col',
           btn('Aviso rápido en pantalla', { icon: 'bell', onClick: openAlert }),
           btn('Mensaje al escenario', { icon: 'mic', onClick: stageMsg }),
+          btn('Llamar la atención (escenario)', { icon: 'flash', onClick: () => L({ action: 'attention' }) }),
+          btn(S.live?.clockOnOutput ? 'Ocultar reloj de la proyección' : 'Mostrar reloj en la proyección', { icon: 'timer', onClick: () => L({ action: 'clock' }) }),
+          btn('Sorteo', { icon: 'dice', onClick: drawLots }),
           btn('Mostrar texto rápido', { icon: 'edit', onClick: quickText }),
           btn('Identificar pantallas', { icon: 'monitor', onClick: () => call('windows.identify') }),
-          h('div.hint', h('b', 'Atajos: '), '→/Espacio siguiente • ← anterior • 1-9 ir a diapositiva • B negro • L logo • C sin texto • A aviso • T temporizador • Esc limpiar • Enter enviar vista previa • F5 abrir proyección')));
+          h('div.hint', h('b', 'Atajos: '), '→/Espacio siguiente • ← anterior • 1-9 ir a diapositiva • B negro • L logo • C sin texto • A aviso • T temporizador • M presentación automática • P reproducir/pausar • Esc limpiar • Enter enviar vista previa • F5 abrir proyección')));
     }
   }
   function aiBox() {
@@ -320,10 +350,93 @@ export async function render(root) {
     else { const p = S.data.presentations.find(x => x.id === spec.id); await call('presentations.save', { ...p, themeId: id }); }
     toast('Tema guardado', 'ok');
   }
+  async function drawLots() {
+    const { modal } = await import('../core.js');
+    const ta = h('textarea.input', { rows: 7, placeholder: 'Un nombre por línea' });
+    const res = h('div', { style: { fontSize: '26px', fontWeight: 800, textAlign: 'center', minHeight: '40px', marginTop: '8px' } });
+    let winner = '';
+    modal('Sorteo', h('div', h('label.field', h('span', 'Participantes'), ta), res), { actions: [
+      { label: 'Sortear', icon: 'dice', onClick: () => { const names = ta.value.split('\n').map(x => x.trim()).filter(Boolean); if (!names.length) return false; winner = names[Math.floor(Math.random() * names.length)]; res.textContent = '🎉 ' + winner; return false; } },
+      { label: 'Mostrar en pantalla', kind: 'live', icon: 'send', onClick: () => { if (!winner) return false; sendLive({ kind: 'text', title: 'Sorteo', text: '¡Felicidades!\n' + winner }); } }] });
+  }
+  async function editLive() {
+    const cur = S.live?.current; if (!cur) return toast('No hay nada en vivo', 'info');
+    const { modal } = await import('../core.js');
+    const ta = h('textarea.input', { rows: 8, value: S.live.item.kind === 'song' ? (cur.stageText || cur.text) : cur.text });
+    modal('Editar la diapositiva en vivo', h('div', ta, h('p.hint', S.live.item.kind === 'song' ? 'Se guarda en la canción y se actualiza al instante en todas las pantallas.' : 'El cambio es temporal (sólo mientras está en vivo).')),
+      { actions: [{ label: 'Cancelar' }, { label: 'Aplicar', kind: 'primary', icon: 'check', onClick: () => L({ action: 'editSlide', text: ta.value }) }] });
+  }
+  async function exportImages() {
+    const item = S.preview?.item || S.live?.item;
+    if (!item) return toast('Seleccioná algo primero', 'info');
+    const { modal } = await import('../core.js');
+    const size = h('select.input', [['1920x1080', 'Full HD 1920×1080'], ['1280x720', 'HD 1280×720'], ['3840x2160', '4K 3840×2160']].map(([v, l]) => h('option', { value: v, selected: S.settings.exportSize === v }, l)));
+    const fmt = h('select.input', [['png', 'PNG (mejor calidad)'], ['jpg', 'JPG (más liviano)']].map(([v, l]) => h('option', { value: v, selected: S.settings.exportFormat === v }, l)));
+    modal(`Guardar "${item.title}" como imágenes`, h('div.grid2', h('label.field', h('span', 'Resolución'), size), h('label.field', h('span', 'Formato'), fmt)), { actions: [{ label: 'Cancelar' }, { label: 'Elegir carpeta y guardar', kind: 'primary', icon: 'download', onClick: async () => {
+      call('settings.set', { exportSize: size.value, exportFormat: fmt.value });
+      const off = (await import('../core.js')).api.on('export:progress', p => toast(`Imagen ${p.done} de ${p.total}`, 'info', 900));
+      try { const dir = await call('export.images', { spec: S.preview?.item === item ? S.preview.spec : null, size: size.value, format: fmt.value }); if (dir) toast('Imágenes guardadas en ' + dir, 'ok', 5000); }
+      catch (e) { toast(e.message, 'error'); } finally { off(); }
+    } }] });
+  }
   async function stageMsg() {
     const { prompt } = await import('../core.js');
     const t = await prompt('Mensaje para el escenario', 'Sólo lo verán músicos / predicador (vacío = quitar)', S.live?.stageMessage || '');
     if (t !== null) L({ action: 'stageMessage', text: t });
+  }
+
+  // ===== Barra de favoritos =====
+  const favBar = h('div.fav-bar');
+  function renderFavs() {
+    favBar.innerHTML = '';
+    const favs = S.settings.favorites || [];
+    favBar.style.display = favs.length ? '' : 'none';
+    favBar.appendChild(h('span.fav-lbl', icon('star', 14), 'Favoritos'));
+    for (const f of favs) favBar.appendChild(h('button.chip', { title: 'Clic: proyectar • clic derecho: quitar', onclick: () => sendLive(specOf(f)), oncontextmenu: e => { e.preventDefault(); toggleFavorite(f); } }, f.title || itemTitle(f)));
+  }
+
+  // ===== Presentación automática =====
+  const autoBox = h('div.row', { style: { gap: '4px' } });
+  function renderAuto() {
+    const a = S.live?.auto || {};
+    autoBox.innerHTML = '';
+    autoBox.append(
+      btn(a.running ? 'Auto' : 'Auto', { icon: a.running ? 'pause' : 'repeat', kind: a.running ? 'live sm' : 'sm', title: 'Presentación automática: avanza sola (M)', onClick: () => L({ action: 'auto', op: 'toggle' }) }),
+      h('select.input', { style: { width: '72px', height: '28px' }, title: 'Segundos por diapositiva', onchange: e => L({ action: 'auto', seconds: Number(e.target.value), op: a.running ? 'start' : undefined }) },
+        [3, 5, 8, 10, 15, 20, 30, 60].map(n => h('option', { value: n, selected: a.seconds === n }, n + ' s'))),
+      h('button.icon-btn', { class: a.loop ? 'on' : '', title: a.loop ? 'Repetir: sí' : 'Repetir: no', onclick: () => L({ action: 'auto', loop: !a.loop, op: a.running ? 'start' : undefined }) }, icon('repeat', 15)));
+  }
+
+  // ===== Reproductor de audio y video =====
+  const playerBar = h('section.panel.player-bar');
+  let seeking = false;
+  function renderPlayer() {
+    const p = S.live?.player || {};
+    const m = S.live?.playerMedia;
+    playerBar.style.display = p.mediaId ? '' : 'none';
+    if (!p.mediaId) return;
+    const pr = S.playerProgress && S.playerProgress.mediaId === p.mediaId ? S.playerProgress : { position: 0, duration: 0 };
+    if (playerBar.dataset.id === p.mediaId + p.status + p.loop) { updateProgress(pr); return; }
+    playerBar.dataset.id = p.mediaId + p.status + p.loop;
+    playerBar.innerHTML = '';
+    const seek = h('input.pl-seek', { type: 'range', min: 0, max: 1000, value: 0, oninput: () => { seeking = true; }, onchange: e => { seeking = false; const d = S.playerProgress?.duration || 0; if (d) L({ action: 'player', seek: d * e.target.value / 1000 }); } });
+    playerBar.append(
+      icon(p.kind === 'audio' ? 'music' : 'film', 18),
+      h('div.t', h('b', m?.name || p.title), h('small.pl-time', '0:00 / 0:00')),
+      btn('', { icon: p.status === 'playing' ? 'pause' : 'play', kind: 'primary sm', title: 'Reproducir / pausar (P)', onClick: () => L({ action: 'player', op: 'toggle' }) }),
+      btn('', { icon: 'stop', kind: 'sm', title: 'Detener', onClick: () => L({ action: 'player', op: 'stop' }) }),
+      seek,
+      h('button.icon-btn', { class: p.loop ? 'on' : '', title: 'Repetir', onclick: () => L({ action: 'player', loop: !p.loop }) }, icon('repeat', 15)),
+      icon('volume', 16),
+      h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: p.volume ?? 1, style: { width: '80px' }, oninput: e => L({ action: 'player', volume: Number(e.target.value) }) }));
+    updateProgress(pr);
+  }
+  function updateProgress(pr) {
+    const t = playerBar.querySelector('.pl-time'); const sk = playerBar.querySelector('.pl-seek');
+    if (!t) return;
+    const left = Math.max(0, (pr.duration || 0) - (pr.position || 0));
+    t.textContent = `${fmtTime(pr.position)} / ${fmtTime(pr.duration)}  ·  faltan ${fmtTime(left)}`;
+    if (!seeking && pr.duration) sk.value = Math.round(1000 * pr.position / pr.duration);
   }
 
   // ===== Estructura =====
@@ -337,6 +450,7 @@ export async function render(root) {
       h('div', { style: { padding: '10px 12px 4px' } }, plSel),
       h('div.panel-body', plList)),
     h('div.home-center',
+      favBar,
       h('div.pv-row',
         h('section.panel.pv', h('div.pv-title', icon('eye', 16), 'Vista previa', pvTag), pvStageEl,
           h('div.row', btn('Enviar en vivo', { icon: 'send', kind: 'go', onClick: () => emit('send-preview') }), h('div.grow'), h('span.small.muted', 'Enter'))),
@@ -344,15 +458,21 @@ export async function render(root) {
           h('div.row',
             btn('', { icon: 'left', title: 'Anterior (←)', onClick: () => L({ action: 'prev' }) }),
             btn('', { icon: 'right', title: 'Siguiente (→)', onClick: () => L({ action: 'next' }) }),
+            autoBox,
+            btn('', { icon: 'edit', title: 'Editar la diapositiva en vivo', onClick: editLive }),
             h('div.grow'),
             S.windows.output ? h('span.pill.ok', '● Proyectando') : btn('Proyectar', { icon: 'monitor', kind: 'primary', title: 'Abrir la ventana de proyección (F5)', onClick: () => call('windows.toggle', 'output', true) })))),
-      h('section.panel', h('div.panel-head', slidesTitle, h('div.grow'), h('span.small.muted', 'Transición'), transSel, durSel), h('div.panel-body', slidesGrid))),
+      playerBar,
+      h('section.panel', h('div.panel-head', slidesTitle, h('div.grow'), h('span.small.muted', 'Transición'), transSel, durSel,
+        h('button.icon-btn', { title: 'Guardar como imágenes (PNG/JPG)', onclick: exportImages }, icon('download', 16))), h('div.panel-body', slidesGrid))),
     h('section.panel', h('div.panel-head', h('h2', icon('palette', 17), 'Temas y fondos')), rightTabs, rightBody)
   ));
 
-  renderLibTabs(); renderLibrary(); renderPlaylist(); renderPreview(); renderLive(); renderRight();
+  renderLibTabs(); renderLibrary(); renderPlaylist(); renderPreview(); renderLive(); renderRight(); renderFavs(); renderAuto(); renderPlayer();
 
-  offs.push(on('live', () => { renderLive(); if (rightTab !== 'tools') renderRight(); }));
+  offs.push(on('live', () => { renderLive(); renderAuto(); renderPlayer(); if (rightTab !== 'tools') renderRight(); }));
+  offs.push(on('player', pr => updateProgress(pr)));
+  offs.push(on('favorites', () => { renderFavs(); renderLibrary(); renderPlaylist(); }));
   offs.push(on('preview', () => { renderPreview(); renderLibrary(); renderPlaylist(); }));
   offs.push(on('playlist-changed', renderPlaylist));
   offs.push(on('data', which => {

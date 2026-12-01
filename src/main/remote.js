@@ -45,7 +45,7 @@ class RemoteServer {
     return {
       title: s.item?.title || '', kind: s.item?.kind || '', index: s.index, total: s.total,
       slides: (s.item?.slides || []).map(x => ({ label: x.label, text: x.text.slice(0, 160) })),
-      blackout: s.blackout, clearText: s.clearText, logo: s.logo, alert: s.alert?.text || '', timer: s.timer, now: Date.now()
+      blackout: s.blackout, clearText: s.clearText, logo: s.logo, alert: s.alert?.text || '', timer: s.timer, auto: s.auto?.running, player: s.player?.mediaId ? { title: s.player.title, status: s.player.status } : null, now: Date.now()
     };
   }
 

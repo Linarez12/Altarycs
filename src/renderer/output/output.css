@@ -21,3 +21,18 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 #st-mini { position: absolute; right: 2vw; top: 9vh; width: 18vw; display: none; border-radius: .8vh; overflow: hidden; border: 1px solid #334155; }
 #st-mini.on { display: block; }
 .st-alert { position: absolute; left: 0; right: 0; bottom: 12vh; text-align: center; font-size: 4vh; font-weight: 700; background: #b91c1c; padding: 1vh; }
+#stage { font-size: calc(1vh * var(--scale, 1)); }
+#st-cur { font-size: calc(6.4vh * var(--scale, 1)); }
+#st-next { font-size: calc(4vh * var(--scale, 1)); }
+#stage.upper .txt { text-transform: uppercase; }
+#stage .txt sup.ch { color: #fbbf24; font-size: .55em; font-weight: 800; vertical-align: .9em; margin: 0 .05em; }
+#stage .txt .tr { color: #7dd3fc; font-size: .7em; font-weight: 600; }
+#stage .txt .note { color: #fde047; font-size: .55em; font-style: italic; font-weight: 600; }
+#stage .txt .lb { color: #94a3b8; font-size: .6em; }
+#st-songnote { font-size: 2.6vh; color: #fde047; font-style: italic; }
+#stage.light { background: #f1f5f9; color: #0f172a; }
+#stage.light header, #stage.light footer { background: #e2e8f0; }
+#stage.light section { background: #fff; border-color: #cbd5e1; }
+#stage.light #st-next { color: #334155; }
+#stage.attn::after { content: '¡ATENCIÓN!'; position: absolute; inset: 0; display: grid; place-items: center; font: 900 16vh "Segoe UI", sans-serif; color: #fff; animation: attn .5s steps(2) 8; background: rgba(220,38,38,.85); }
+@keyframes attn { 50% { opacity: 0; } }

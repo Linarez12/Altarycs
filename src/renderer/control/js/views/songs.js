@@ -10,7 +10,7 @@ export function openImported(data) {
   if (S.view === 'songs' && window.__songsOpenImport) window.__songsOpenImport();
 }
 
-const toText = sections => (sections || []).map(s => `[${s.label}]\n${s.text}`).join('\n\n');
+const toText = sections => (sections || []).map(s => `[${s.label}]\n${s.text}${s.translation ? '\n==\n' + s.translation : ''}`).join('\n\n');
 
 export async function render(root) {
   const offs = [];
@@ -69,15 +69,31 @@ export async function render(root) {
       h('option', { value: '' }, 'Tema predeterminado'), S.data.themes.map(t => h('option', { value: t.id, selected: current.themeId === t.id }, t.name)));
     const bgSel = h('select.input', { onchange: e => { current.bgId = e.target.value || null; dirty = true; reparse(); } },
       h('option', { value: '' }, 'Fondo del tema'), S.data.media.filter(m => m.role !== 'logo').map(m => h('option', { value: m.id, selected: current.bgId === m.id }, (m.type === 'video' ? '▶ ' : '') + m.name)));
-    const order = h('input.input', { value: (current.order || []).join(', '), placeholder: 'Opcional: Verso 1, Coro, Verso 2, Coro, Puente, Coro', oninput: e => { current.order = e.target.value.split(',').map(x => x.trim()).filter(Boolean); dirty = true; reparse(); } });
+    // Arreglo: duplicar y reordenar estrofas sin editar la letra (clic para agregar, arrastrar para mover)
+    const order = h('div.arr');
+    function renderOrder() {
+      order.innerHTML = '';
+      const seq = current.order || [];
+      const line = h('div.arr-line');
+      if (!seq.length) line.appendChild(h('span.small.muted', 'Orden natural de la letra. Hacé clic en las secciones de abajo para armar otro orden.'));
+      seq.forEach((l, i) => {
+        const chip = h('span.arr-chip', { draggable: true, title: 'Arrastrá para mover',
+          ondragstart: e => e.dataTransfer.setData('text/arr', String(i)), ondragover: e => e.preventDefault(),
+          ondrop: e => { e.preventDefault(); const from = Number(e.dataTransfer.getData('text/arr')); const [x] = seq.splice(from, 1); seq.splice(i, 0, x); dirty = true; renderOrder(); reparse(); } },
+          l, h('button', { title: 'Quitar', onclick: () => { seq.splice(i, 1); current.order = seq; dirty = true; renderOrder(); reparse(); } }, '×'));
+        line.appendChild(chip);
+      });
+      order.append(line, h('div.row.wrap', { style: { marginTop: '6px', gap: '4px' } },
+        (current.sections || []).map(sec => h('button.chip', { onclick: () => { current.order = [...(current.order || []), sec.label]; dirty = true; renderOrder(); reparse(); } }, '+ ' + sec.label)),
+        seq.length ? h('button.chip', { onclick: () => { current.order = []; dirty = true; renderOrder(); reparse(); } }, 'Restablecer') : null));
+    }
 
     async function reparse() {
       current.sections = await call('songs.parse', lyrics.value);
       sectionsPreview.innerHTML = '';
-      const item = { kind: 'song', title: current.title, themeId: current.themeId, bgId: current.bgId, slides: [] };
-      const byLabel = new Map(current.sections.map(s => [s.label.toLowerCase(), s]));
-      const seq = current.order?.length ? current.order.map(l => byLabel.get(l.toLowerCase())).filter(Boolean) : current.sections;
-      item.slides = seq.map(s => ({ label: s.label, text: s.text }));
+      const item = { kind: 'song', title: current.title, subtitle: current.artist, themeId: current.themeId, bgId: current.bgId, slides: [] };
+      item.slides = await call('songs.slides', current);
+      if (document.activeElement?.closest?.('.arr') == null) renderOrder();
       item.slides.forEach((sl, i) => sectionsPreview.appendChild(h('div.slide-card', { onclick: () => stage.update(snapFor(item, i)) },
         h('div.sc-label', h('span', sl.label), h('span', i + 1)), h('div.sc-text', { style: bgStyle(snapFor(item, i).background) }, sl.text))));
       stage.update(snapFor(item, 0));
@@ -88,6 +104,7 @@ export async function render(root) {
       current.sections = await call('songs.parse', lyrics.value);
       if (!current.sections.length) { toast('La letra está vacía', 'error'); return null; }
       current.tags = typeof current.tags === 'string' ? current.tags.split(',').map(t => t.trim()).filter(Boolean) : current.tags;
+      current.bpm = Number(current.bpm) > 0 ? Number(current.bpm) : undefined;
       const saved = await call('songs.save', current);
       current = structuredClone(saved); dirty = false;
       await reloadData('songs');
@@ -103,10 +120,17 @@ export async function render(root) {
       h('div.panel-body', h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(360px,1fr) 400px', gap: '14px', height: '100%' } },
         h('div.col', { style: { minHeight: 0 } },
           h('div.grid2', f('title', 'Título *'), f('artist', 'Artista / autor')),
-          h('div.grid3', f('group', 'Grupo / carpeta', { list: 'groups' }), f('key', 'Tono'), h('label.field', h('span', 'Etiquetas (separadas por coma)'), h('input.input', { value: (current.tags || []).join?.(', ') ?? current.tags, oninput: e => { current.tags = e.target.value; dirty = true; } }))),
+          h('div.grid3', f('group', 'Grupo / carpeta', { list: 'groups' }), f('author', 'Compositor'), h('label.field', h('span', 'Etiquetas (separadas por coma)'), h('input.input', { value: (current.tags || []).join?.(', ') ?? current.tags, oninput: e => { current.tags = e.target.value; dirty = true; } }))),
+          h('div', { style: { display: 'grid', gridTemplateColumns: '90px 90px 110px 1fr', gap: '10px' } },
+            f('key', 'Tono', { list: 'keys' }), f('bpm', 'BPM', { type: 'number', min: 0, max: 300 }),
+            h('label.field', h('span', 'Compás'), h('select.input', { onchange: e => { current.timeSig = e.target.value; dirty = true; } }, ['', '2/4', '3/4', '4/4', '6/8', '12/8', '2/2', '5/4', '7/8', '9/8'].map(v => h('option', { value: v, selected: (current.timeSig || '') === v }, v || '—')))),
+            f('copyright', 'Copyright / CCLI')),
+          h('datalist#keys', ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B', 'Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm'].map(k => h('option', { value: k }))),
           h('datalist#groups', [...new Set(S.data.songs.map(s => s.group).filter(Boolean))].map(g => h('option', { value: g }))),
           h('label.field', { style: { flex: 1, minHeight: 0 } }, h('span', 'Letra (por secciones)'), lyrics),
-          h('label.field', h('span', 'Orden de presentación (si el coro se repite)'), order)),
+          h('div.hint', h('b', 'Tips: '), '[Coro] etiqueta • línea vacía separa estrofas • acordes en línea "Hay li[D]bertad" (sólo en el escenario) • "// comentario" para músicos • debajo de "==" va la traducción (se proyecta abajo)'),
+          h('label.field', h('span', 'Arreglo / orden de presentación'), order),
+          h('label.field', h('span', 'Notas para el escenario (las ven músicos y predicador)'), h('input.input', { value: current.notes || '', placeholder: 'Ej.: entrar suave, repetir coro al final', oninput: e => { current.notes = e.target.value; dirty = true; } }))),
         h('div.col', { style: { minHeight: 0 } },
           stageEl,
           h('div.grid2', h('label.field', h('span', 'Tema'), themeSel), h('label.field', h('span', 'Fondo'), bgSel)),

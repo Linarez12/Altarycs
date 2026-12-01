@@ -13,6 +13,8 @@ const VIEWS = [
   { id: 'media', label: 'Fondos y medios', icon: 'image' },
   { id: 'ai', label: 'IA Asistente', icon: 'sparkles', cls: 'ai' },
   { sep: true },
+  { id: 'team', label: 'Equipo y agenda', icon: 'users' },
+  { id: 'reports', label: 'Reportes', icon: 'chart' },
   { id: 'import', label: 'Importar / Migrar', icon: 'import' },
   { id: 'backups', label: 'Respaldos', icon: 'database' },
   { id: 'settings', label: 'Configuración', icon: 'settings' }
@@ -61,6 +63,7 @@ function renderTopbar() {
     h('div.brand', { title: 'Altarycs — Proyección y Letras en Vivo' }, h('img.brand-sym', { src: 'app://ui/assets/simbolo.png', alt: '' }), h('span', h('b', 'Altarycs'), h('small', 'Proyección y Letras en Vivo'))),
     tbtn('Proyección', 'monitor', S.windows.output, () => call('windows.toggle', 'output').then(w => { S.windows = w; renderTopbar(); }), '', 'Abrir/cerrar la proyección principal'),
     tbtn('Escenario', 'stage', S.windows.stage, () => call('windows.toggle', 'stage').then(w => { S.windows = w; renderTopbar(); }), '', 'Monitor de retorno para músicos y predicador'),
+    tbtn('Transmisión', 'live', S.windows.stream, () => call('windows.toggle', 'stream').then(w => { S.windows = w; renderTopbar(); }), '', 'Ventana con croma para OBS / transmisión en vivo'),
     h('div.tb-sep'),
     tbtn('Logo', 'cross', s.logo, () => L({ action: 'logo' }), '', 'Mostrar/ocultar logo (L)'),
     tbtn('Negro', 'square', s.blackout, () => L({ action: 'black' }), 'danger', 'Pantalla negra (B)'),
@@ -106,17 +109,34 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyAppea
 
 // ---------- Alerta y temporizador ----------
 export function openAlert() {
-  const presets = ['Auto mal estacionado, placas: ', 'Padres del niño ___, favor pasar a Guardería', 'Se solicita un médico en el salón', 'Favor silenciar sus teléfonos'];
+  const templates = S.settings.alertTemplates || [];
   const text = h('textarea.input', { rows: 3, placeholder: 'Escribí el aviso…' });
-  const style = h('select.input', h('option', { value: 'bar' }, 'Barra fija inferior'), h('option', { value: 'ticker' }, 'Texto en movimiento (marquesina)'));
+  const params = h('div');
+  const style = h('select.input', h('option', { value: 'bar' }, 'Barra fija inferior'), h('option', { value: 'ticker' }, 'Texto en movimiento (marquesina)'), h('option', { value: 'full' }, 'Pantalla completa (mensaje)'));
   const target = h('select.input', h('option', { value: 'all' }, 'Proyección y escenario'), h('option', { value: 'stage' }, 'Sólo monitor de escenario'));
   const secs = h('select.input', ...[[0, 'Hasta que lo quite'], [15, '15 segundos'], [30, '30 segundos'], [60, '1 minuto'], [120, '2 minutos']].map(([v, l]) => h('option', { value: v }, l)));
   secs.value = '30';
+  let tpl = null;
+  // Plantillas con campos: "Auto mal estacionado, placas {placas}" pide el dato "placas"
+  const useTemplate = t => {
+    tpl = t; params.innerHTML = '';
+    const names = [...new Set([...t.matchAll(/\{([^}]+)\}/g)].map(m => m[1]))];
+    const inputs = names.map(n => h('input.input', { placeholder: n, oninput: fill }));
+    names.forEach((n, i) => params.appendChild(h('label.field', h('span', n[0].toUpperCase() + n.slice(1)), inputs[i])));
+    function fill() { let out = t; names.forEach((n, i) => { out = out.split(`{${n}}`).join(inputs[i].value || `{${n}}`); }); text.value = out; }
+    fill(); (inputs[0] || text).focus();
+  };
   modal('Aviso rápido en pantalla', h('div',
-    h('div.chips', { style: { marginBottom: '10px' } }, presets.map(p => h('button.chip', { onclick: () => { text.value = p; text.focus(); } }, p.replace(/: $/, '…')))),
+    h('div.chips', { style: { marginBottom: '10px' } }, templates.map(p => h('button.chip', { onclick: () => useTemplate(p) }, p.replace(/\{[^}]+\}/g, '…')))),
+    params,
     h('label.field', h('span', 'Texto del aviso'), text),
-    h('div.grid3', h('label.field', h('span', 'Estilo'), style), h('label.field', h('span', 'Dónde'), target), h('label.field', h('span', 'Duración'), secs))
-  ), { actions: [{ label: 'Cancelar' }, { label: 'Mostrar aviso', kind: 'live', icon: 'bell', onClick: () => { if (!text.value.trim()) return false; L({ action: 'alert', alert: { text: text.value.trim(), style: style.value, target: target.value, seconds: Number(secs.value) } }); } }] });
+    h('div.grid3', h('label.field', h('span', 'Estilo'), style), h('label.field', h('span', 'Dónde'), target), h('label.field', h('span', 'Duración'), secs)),
+    h('p.hint', 'Las plantillas se editan en Configuración → Avisos. Usá {campo} para que el programa te pida el dato.')
+  ), { actions: [{ label: 'Cancelar' }, { label: 'Mostrar aviso', kind: 'live', icon: 'bell', onClick: () => {
+    const t = text.value.trim(); if (!t || /\{[^}]+\}/.test(t)) { toast('Completá el aviso', 'info'); return false; }
+    if (style.value === 'full') { call('live.cmd', { action: 'show', spec: { kind: 'text', text: t, title: 'Aviso' } }); if (Number(secs.value)) setTimeout(() => S.live?.item?.title === 'Aviso' && L({ action: 'clearAll' }), Number(secs.value) * 1000); return; }
+    L({ action: 'alert', alert: { text: t, style: style.value, target: target.value, seconds: Number(secs.value) } });
+  } }] });
 }
 
 export function openTimer() {
@@ -125,18 +145,22 @@ export function openTimer() {
   const until = h('input.input', { type: 'time', value: '' });
   const label = h('input.input', { value: t.label || '', placeholder: 'Ej.: Inicio del servicio' });
   const show = h('input', { type: 'checkbox', checked: !!t.showOnOutput });
+  const full = h('input', { type: 'checkbox', checked: !!t.fullscreen });
+  const clock = h('input', { type: 'checkbox', checked: !!S.live?.clockOnOutput, onchange: e => L({ action: 'clock', value: e.target.checked }) });
   const quick = [1, 3, 5, 10, 15, 30, 45].map(m => h('button.chip', { onclick: () => { min.value = m; } }, m + ' min'));
   modal('Temporizador / cuenta regresiva', h('div',
     h('div.chips', { style: { marginBottom: '12px' } }, quick),
     h('div.grid2', h('label.field', h('span', 'Minutos'), min), h('label.field', h('span', 'o contar hasta la hora'), until)),
     h('label.field', h('span', 'Etiqueta (opcional)'), label),
     h('label.check', show, 'Mostrar también en la proyección principal (esquina superior)'),
+    h('label.check', full, 'Cuenta regresiva a pantalla completa en la proyección (antes del culto)'),
+    h('label.check', clock, 'Mostrar el reloj (hora actual) en la proyección'),
     h('p.hint', 'El temporizador siempre se ve en el monitor de escenario y en la barra superior.')
   ), { actions: [
     { label: 'Reiniciar', icon: 'stop', onClick: () => timerCmd('reset') },
     { label: 'Iniciar', kind: 'primary', icon: 'play', onClick: async () => {
-      if (until.value) await timerCmd('until', { time: until.value, label: label.value, showOnOutput: show.checked });
-      else { await timerCmd('set', { seconds: Number(min.value) * 60, label: label.value, showOnOutput: show.checked }); await timerCmd('start'); }
+      if (until.value) await timerCmd('until', { time: until.value, label: label.value, showOnOutput: show.checked, fullscreen: full.checked });
+      else { await timerCmd('set', { seconds: Number(min.value) * 60, label: label.value, showOnOutput: show.checked, fullscreen: full.checked }); await timerCmd('start'); }
     } }
   ] });
 }
@@ -180,6 +204,8 @@ document.addEventListener('keydown', e => {
   else if (k === 'Escape') L({ action: 'clearAll' });
   else if (k === 'Enter') emit('send-preview');
   else if (/^[1-9]$/.test(k)) L({ action: 'go', index: Number(k) - 1 });
+  else if (k.toLowerCase() === 'p' && S.live?.player?.mediaId) L({ action: 'player', op: 'toggle' });
+  else if (k.toLowerCase() === 'm') L({ action: 'auto', op: 'toggle' });
   else if (k === 'F5') { e.preventDefault(); call('windows.toggle', 'output', true).then(w => { S.windows = w; renderTopbar(); }); }
 });
 
@@ -205,7 +231,30 @@ api.on('web:lyrics', async data => {
 });
 
 // ---------- Eventos del proceso principal ----------
-api.on('live', snap => { S.live = snap; renderTopbar(); renderStatus(); emit('live', snap); });
+api.on('live', snap => { S.live = snap; renderTopbar(); renderStatus(); syncAudio(snap); emit('live', snap); });
+api.on('player', p => { S.playerProgress = p; emit('player', p); });
+
+// ---------- Audio del reproductor: suena en esta PC (el video suena en la proyección) ----------
+let audioEl = null, audioKey = null;
+function syncAudio(snap) {
+  const p = snap.player || {};
+  const m = snap.playerMedia;
+  if (p.kind !== 'audio' || !m || p.status === 'stopped') {
+    if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); audioKey = null; }
+    return;
+  }
+  if (!audioEl) {
+    audioEl = new Audio(); let last = 0;
+    audioEl.ontimeupdate = () => { if (Date.now() - last > 400) { last = Date.now(); const pr = { position: audioEl.currentTime, duration: audioEl.duration || 0, status: audioEl.paused ? 'paused' : 'playing', mediaId: audioKey?.split(':')[0] }; S.playerProgress = pr; emit('player', pr); } };
+    audioEl.onended = () => api.send('player:ended', S.live?.player?.nonce);
+  }
+  const key = m.id + ':' + p.nonce;
+  if (!audioKey || audioKey.split(':')[0] !== m.id) audioEl.src = `media://file/${encodeURIComponent(m.file)}`;
+  if (audioKey !== key) { if (p.seek != null) { try { audioEl.currentTime = p.seek; } catch {} } audioKey = key; }
+  audioEl.volume = p.volume ?? 1;
+  if (p.status === 'playing' && audioEl.paused) audioEl.play().catch(e => toast('No se pudo reproducir: ' + e.message, 'error'));
+  if (p.status === 'paused' && !audioEl.paused) audioEl.pause();
+}
 api.on('store', name => reloadData(name === 'all' ? 'all' : name));
 api.on('toast', t => toast(t.text, t.type));
 api.on('windows', w => { S.windows = w; renderTopbar(); renderStatus(); });

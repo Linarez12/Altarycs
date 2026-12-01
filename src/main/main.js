@@ -40,7 +40,7 @@ const { RemoteServer } = require('./remote');
 const { Backups } = require('./backup');
 
 let store, live, secrets, media, bibles, holyrics, ai, remote, backups;
-const win = { control: null, output: null, stage: null, web: null };
+const win = { control: null, output: null, stage: null, stream: null, web: null, exporter: null };
 const isDev = process.argv.includes('--dev');
 
 // ---------- Protocolos ----------
@@ -103,12 +103,12 @@ function createControl() {
   win.control.loadURL('app://ui/control/index.html');
   win.control.once('ready-to-show', () => { win.control.maximize(); win.control.show(); });
   win.control.on('close', e => {
-    if (win.output || win.stage) {
+    if (win.output || win.stage || win.stream) {
       const r = dialog.showMessageBoxSync(win.control, { type: 'question', buttons: ['Cerrar todo', 'Cancelar'], defaultId: 1, cancelId: 1, title: 'Altarycs', message: '¿Cerrar Altarycs? La proyección está abierta.' });
       if (r === 1) { e.preventDefault(); return; }
     }
   });
-  win.control.on('closed', () => { win.control = null; for (const k of ['output', 'stage', 'web']) win[k]?.destroy(); app.quit(); });
+  win.control.on('closed', () => { win.control = null; for (const k of ['output', 'stage', 'stream', 'web', 'exporter']) win[k]?.destroy(); app.quit(); });
   if (isDev) win.control.webContents.openDevTools({ mode: 'detach' });
 }
 
@@ -123,17 +123,19 @@ function pickDisplay(preferredId, fallbackSecondary = true) {
   return all.find(d => d.id === preferredId) || (fallbackSecondary ? all.find(d => d.id !== primary.id) : null) || null;
 }
 
+const OUT_KEYS = { output: 'output', stage: 'stage', stream: 'stream' };
+const OUT_TITLES = { output: 'Altarycs — Proyección', stage: 'Altarycs — Escenario', stream: 'Altarycs — Transmisión (capturar con OBS)' };
 function createOutput(role) {
-  const key = role === 'stage' ? 'stage' : 'output';
+  const key = OUT_KEYS[role] || 'output';
   if (win[key]) return win[key];
-  const display = pickDisplay(role === 'stage' ? store.settings.stageDisplayId : store.settings.outputDisplayId, role !== 'stage');
+  const display = role === 'stream' ? null : pickDisplay(role === 'stage' ? store.settings.stageDisplayId : store.settings.outputDisplayId, role === 'output');
   const primary = screen.getPrimaryDisplay();
   const fullscreen = !!display && display.id !== primary.id;
   const b = display ? display.bounds : { x: primary.bounds.x + 80, y: primary.bounds.y + 80, width: 960, height: 540 };
   const w = new BrowserWindow({
     x: b.x, y: b.y, width: fullscreen ? b.width : 960, height: fullscreen ? b.height : 540,
     frame: !fullscreen, fullscreen, show: false, backgroundColor: '#000000', autoHideMenuBar: true,
-    title: role === 'stage' ? 'Altarycs — Escenario' : 'Altarycs — Proyección', skipTaskbar: fullscreen,
+    title: OUT_TITLES[role] || OUT_TITLES.output, skipTaskbar: fullscreen, icon: path.join(RENDERER, 'assets', 'icon.png'),
     webPreferences: commonPrefs({ backgroundThrottling: false })
   });
   w.removeMenu();
@@ -146,7 +148,7 @@ function createOutput(role) {
 }
 
 function toggleOutput(role, on) {
-  const key = role === 'stage' ? 'stage' : 'output';
+  const key = OUT_KEYS[role] || 'output';
   const open = !!win[key];
   const want = typeof on === 'boolean' ? on : !open;
   if (want && !open) createOutput(role);
@@ -154,10 +156,10 @@ function toggleOutput(role, on) {
   return windowsState();
 }
 
-function windowsState() { return { output: !!win.output, stage: !!win.stage }; }
+function windowsState() { return { output: !!win.output, stage: !!win.stage, stream: !!win.stream }; }
 
 function notify(channel, payload) {
-  for (const w of [win.control, win.output, win.stage]) if (w && !w.isDestroyed()) w.webContents.send(channel, payload);
+  for (const w of [win.control, win.output, win.stage, win.stream]) if (w && !w.isDestroyed()) w.webContents.send(channel, payload);
 }
 
 // ---------- Navegador integrado (letras y fondos) ----------
@@ -241,7 +243,23 @@ function addHistory(item) {
 
 function liveCommand(cmd) {
   switch (cmd.action) {
-    case 'show': { const item = buildItem(cmd.spec); if (item) { live.show(item, cmd.index || 0); addHistory(item); } return !!item; }
+    case 'show': {
+      if (cmd.spec?.kind === 'media') { // audio y video se reproducen con el reproductor
+        const m = store.get('media', cmd.spec.id);
+        if (m && (m.type === 'audio' || (m.type === 'video' && cmd.spec.play !== false))) return liveCommand({ action: 'player', op: 'play', id: m.id, loop: cmd.spec.loop });
+      }
+      if (cmd.spec?.kind === 'title') return false;
+      const item = buildItem(cmd.spec); if (item) { live.show(item, cmd.index || 0); addHistory(item); if (cmd.auto) live.auto({ op: 'start', ...cmd.auto }); } return !!item;
+    }
+    case 'auto': return live.auto(cmd);
+    case 'attention': return live.callAttention();
+    case 'clock': live.state.clockOnOutput = typeof cmd.value === 'boolean' ? cmd.value : !live.state.clockOnOutput; return live.emit();
+    case 'player': {
+      const m = cmd.id ? store.get('media', cmd.id) : null;
+      if (cmd.op === 'play' && m?.type === 'video' && !win.output) createOutput('output');
+      return live.player(cmd, m);
+    }
+    case 'editSlide': return editLiveSlide(cmd.text);
     case 'go': return live.go(cmd.index);
     case 'next': return live.next();
     case 'prev': return live.prev();
@@ -264,9 +282,35 @@ function liveCommand(cmd) {
   }
 }
 
+// Edición en tiempo real de la diapositiva que está al aire
+function editLiveSlide(text) {
+  const st = live.state; const it = st.item; if (!it) return false;
+  const slide = it.slides[st.index]; if (!slide) return false;
+  if (it.kind === 'song') {
+    const song = store.get('songs', it.id);
+    const sec = song?.sections.find(x => x.label === slide.section);
+    if (song && sec && !/\(cont\.\)$/.test(slide.label)) {
+      // conserva comentarios de escenario y la traducción
+      const comments = String(sec.text).split('\n').filter(l => /^\s*\/\//.test(l));
+      sec.text = [text.trim(), ...comments].join('\n');
+      store.upsert('songs', song);
+      live.refreshIfShowing('song', song.id, () => buildSongItem(song, store.settings));
+      notify('store', 'songs');
+      return true;
+    }
+  }
+  if (it.kind === 'presentation') {
+    const p = store.get('presentations', it.id);
+    if (p?.slides?.[st.index]) { p.slides[st.index].body = text; store.upsert('presentations', p); live.refreshIfShowing('presentation', p.id, () => buildItem({ kind: 'presentation', id: p.id })); notify('store', 'presentations'); return true; }
+  }
+  // Biblia / texto rápido: cambio temporal sólo en vivo
+  slide.text = text; live.emit(); return true;
+}
+
 function specFromPlaylistItem(it) {
   if (it.type === 'bible') return { kind: 'bible', ...it.ref };
   if (it.type === 'text') return { kind: 'text', text: it.text, title: it.title };
+  if (it.type === 'title') return { kind: 'title' };
   return { kind: it.type, id: it.refId };
 }
 
@@ -291,6 +335,7 @@ const api = {
   'songs.save': song => { const s = store.upsert('songs', song); live.refreshIfShowing('song', s.id, () => buildSongItem(s, store.settings)); return s; },
   'songs.delete': id => store.remove('songs', id),
   'songs.parse': text => parseLyrics(text),
+  'songs.slides': song => require('./songs').songSlides(song, store.settings.linesPerSlide),
   'songs.history': () => store.all('history').slice(0, 500),
   'songs.exportJson': async () => {
     const r = await dialog.showSaveDialog(win.control, { defaultPath: 'canciones-altarycs.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
@@ -306,7 +351,7 @@ const api = {
   'presentations.delete': id => store.remove('presentations', id),
 
   'media.import': async (role = 'background') => {
-    const r = await dialog.showOpenDialog(win.control, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Imágenes y videos', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'mp4', 'webm', 'm4v', 'mov'] }] });
+    const r = await dialog.showOpenDialog(win.control, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Imágenes, videos y audios', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'mp4', 'webm', 'm4v', 'mov', 'ogv', 'mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus'] }] });
     if (r.canceled) return [];
     return api['media.importPaths'](r.filePaths, role);
   },
@@ -337,6 +382,19 @@ const api = {
   'bible.remove': id => bibles.remove(id),
 
   'item.build': spec => buildItem(spec),
+  // Colecciones de equipo y agenda
+  'collection.save': (name, item) => { if (!['members', 'services', 'events'].includes(name)) throw new Error('colección inválida'); return store.upsert(name, item); },
+  'collection.delete': (name, id) => { if (!['members', 'services', 'events'].includes(name)) throw new Error('colección inválida'); return store.remove(name, id); },
+  'collection.all': name => store.all(name),
+  'reports.history': () => store.all('history'),
+  'export.images': async opts => exportImages(opts),
+  'presentations.importPptx': async () => {
+    const r = await dialog.showOpenDialog(win.control, { properties: ['openFile'], filters: [{ name: 'PowerPoint', extensions: ['pptx'] }] });
+    if (r.canceled) return null;
+    const { importPptx } = require('./importers/pptx');
+    const p = await importPptx(r.filePaths[0], media);
+    return store.upsert('presentations', p);
+  },
   'live.cmd': cmd => liveCommand(cmd),
   'live.state': () => live.snapshot(),
   'windows.toggle': (role, on) => toggleOutput(role, on),
@@ -353,11 +411,16 @@ const api = {
   'holyrics.pick': async kind => {
     const r = await dialog.showOpenDialog(win.control, kind === 'folder'
       ? { properties: ['openDirectory'] }
-      : { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Respaldos y exportaciones de Holyrics', extensions: ['zip', 'json', 'mufl', 'hpls', 'hpl', 'txt', 'hbac', 'bkp'] }, { name: 'Todos', extensions: ['*'] }] });
+      : { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Respaldos y exportaciones de Holyrics', extensions: ['hbac', 'zip', 'json', 'mufl', 'hpls', 'hpl', 'txt', 'xml', 'db', 'bkp', 'gz'] }, { name: 'Todos', extensions: ['*'] }] });
     return r.canceled ? [] : r.filePaths;
   },
   'holyrics.analyze': async paths => { const r = await holyrics.analyze(paths); return holyrics.summary(store.all('songs')) || r; },
-  'holyrics.commit': async opts => { const r = await holyrics.commit({ store, media, ...opts }); notify('store', 'all'); return r; },
+  'holyrics.commit': async opts => { const r = await holyrics.commit({ store, media, bibles, ...opts, onProgress: (d, n) => win.control?.webContents.send('import:progress', { done: d, total: n }) }); notify('store', 'all'); return r; },
+  'holyrics.diagnostic': async () => {
+    const r = await dialog.showSaveDialog(win.control, { defaultPath: 'diagnostico-respaldo-holyrics.txt', filters: [{ name: 'Texto', extensions: ['txt'] }] });
+    if (r.canceled) return null;
+    fs.writeFileSync(r.filePath, holyrics.diagnostic()); return r.filePath;
+  },
 
   'ai.status': () => ({ hasToken: secrets.has('cfToken'), masked: secrets.masked('cfToken'), imageModels: IMAGE_MODELS, textModels: TEXT_MODELS }),
   'ai.setToken': token => { secrets.set('cfToken', String(token || '').trim()); return { hasToken: secrets.has('cfToken'), masked: secrets.masked('cfToken') }; },
@@ -416,6 +479,40 @@ ipcMain.handle('api', async (_e, method, ...args) => {
   return fn(...args);
 });
 ipcMain.on('web:lyrics', (_e, data) => sendLyrics(data));
+// Progreso del reproductor (lo reporta la ventana que reproduce) -> control y control remoto
+ipcMain.on('player:progress', (_e, p) => { win.control?.webContents.send('player', p); });
+ipcMain.on('player:ended', (_e, nonce) => { if (live.state.player.nonce === nonce) { if (live.state.player.loop) live.player({ op: 'play', loop: true }, store.get('media', live.state.player.mediaId)); else live.player({ op: 'ended' }); } });
+
+// ---------- Guardar presentación como imágenes ----------
+async function exportImages({ spec, size = '1920x1080', format = 'png', dir: targetDir } = {}) {
+  const item = spec ? buildItem(spec) : live.state.item;
+  if (!item?.slides?.length) throw new Error('No hay diapositivas para exportar');
+  const r = targetDir ? { canceled: false, filePaths: [targetDir] } : await dialog.showOpenDialog(win.control, { title: 'Carpeta donde guardar las imágenes', properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled) return null;
+  const [w, h] = size.split('x').map(Number);
+  const ex = new BrowserWindow({ show: false, width: w, height: h, useContentSize: true, frame: false, webPreferences: commonPrefs({ offscreen: true, backgroundThrottling: false }) });
+  win.exporter = ex;
+  try {
+    await ex.loadURL('app://ui/output/output.html?role=export');
+    const safe = String(item.title || 'presentacion').replace(/[^\w áéíóúñ-]/gi, '').trim().slice(0, 50) || 'presentacion';
+    const dir = path.join(r.filePaths[0], safe);
+    fs.mkdirSync(dir, { recursive: true });
+    const theme = live.resolveTheme.call({ state: { item }, store });
+    for (let i = 0; i < item.slides.length; i++) {
+      const snap = { ...live.snapshot(), item, index: i, current: item.slides[i], next: item.slides[i + 1] || null, total: item.slides.length, theme,
+        background: live.resolveBackground.call({ state: { item, index: i, bgOverrideId: null }, store, resolveTheme: () => theme }),
+        blackout: false, clearText: false, logo: false, alert: null, clockOnOutput: false, timer: { mode: 'stopped' }, player: { status: 'stopped' }, settings: { ...live.snapshot().settings, transition: 'cut' } };
+      ex.webContents.send('live', snap);
+      await new Promise(res => setTimeout(res, 450));
+      const img = await ex.webContents.capturePage();
+      const out = format === 'jpg' ? img.toJPEG(92) : img.toPNG();
+      fs.writeFileSync(path.join(dir, `${String(i + 1).padStart(2, '0')}.${format}`), out);
+      win.control?.webContents.send('export:progress', { done: i + 1, total: item.slides.length });
+    }
+    if (!targetDir) shell.openPath(dir);
+    return dir;
+  } finally { ex.destroy(); win.exporter = null; }
+}
 
 // ---------- Arranque ----------
 app.whenReady().then(() => {

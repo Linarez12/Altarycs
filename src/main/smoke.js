@@ -48,11 +48,47 @@ exports.run = async ({ win, api, store, live, toggleOutput, dir }) => {
     await wait(1500);
     if (win.output) await shot(win.output, path.join(dir, '04-biblia-bilingue.png'));
     api['live.cmd']({ action: 'alert', alert: null });
-    for (const [i, v] of ['songs', 'bible', 'presentations', 'playlists', 'themes', 'media', 'ai', 'import', 'backups', 'settings'].entries()) {
+    for (const [i, v] of ['songs', 'bible', 'presentations', 'playlists', 'themes', 'media', 'ai', 'import', 'backups', 'settings', 'team', 'reports'].entries()) {
       await w.webContents.executeJavaScript(`window.__go('${v}')`);
       await wait(1300);
       await shot(w, path.join(dir, `${String(i + 5).padStart(2, '0')}-${v}.png`));
     }
+    // ---- Funciones nuevas: acordes/traducción en escenario, favoritos, auto, pie, agenda ----
+    const chordSong = api['songs.save']({ title: 'Grande es tu fidelidad', artist: 'Himno', key: 'D', bpm: 72, notes: 'Entrar suave', group: 'Himnos',
+      sections: api['songs.parse']('[Verso 1]\nOh [D]Dios e[G]terno, tu miseri[A]cordia\n// sólo piano\n==\nGreat is thy faithfulness\n\n[Coro]\nGrande es tu fideli[D]dad'), order: ['Verso 1', 'Coro', 'Verso 1'] });
+    store.setSettings({ favorites: [{ type: 'song', refId: chordSong.id, title: chordSong.title }, { type: 'bible', ref: { kind: 'bible', book: 18, chapter: 23, verses: [1, 2] }, title: 'Salmos 23:1-2' }], footer: { counter: true } });
+    const sv = api['collection.save']('services', { name: 'Culto dominical', weekday: 0, time: '10:00', roles: ['Dirección de alabanza', 'Voz', 'Guitarra', 'Proyección'], active: true });
+    const mem = api['collection.save']('members', { name: 'Ana López', roles: ['Voz', 'Dirección de alabanza'] });
+    const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7));
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    api['collection.save']('events', { kind: 'service', serviceId: sv.id, name: sv.name, date: iso, time: '10:00', assignments: [{ role: 'Voz', memberId: mem.id }], playlistId: store.all('playlists')[0].id });
+    await w.webContents.executeJavaScript('location.reload()'); await wait(2500);
+    api['live.cmd']({ action: 'show', spec: { kind: 'song', id: chordSong.id }, index: 0 });
+    api['live.cmd']({ action: 'auto', op: 'start', seconds: 30 });
+    await w.webContents.executeJavaScript(`window.__go('home')`); await wait(1500);
+    await shot(w, path.join(dir, '20-inicio-favoritos-auto.png'));
+    if (win.stage) await shot(win.stage, path.join(dir, '21-escenario-acordes.png'));
+    if (win.output) await shot(win.output, path.join(dir, '22-proyeccion-pie-traduccion.png'));
+    api['live.cmd']({ action: 'auto', op: 'stop' });
+    api['live.cmd']({ action: 'timer', op: 'set', seconds: 600, label: 'El culto comienza en', fullscreen: true });
+    api['live.cmd']({ action: 'timer', op: 'start' });
+    await wait(1200); if (win.output) await shot(win.output, path.join(dir, '23-cuenta-regresiva.png'));
+    api['live.cmd']({ action: 'timer', op: 'reset', fullscreen: false });
+    // Reproductor de audio (WAV real de 4 s) y título en la lista
+    const wav = path.join(require('os').tmpdir(), 'tono-prueba.wav');
+    { const sr = 8000, n = sr * 4, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(3000 * Math.sin(i / 8)), 44 + i * 2); fs.writeFileSync(wav, b); }
+    const [aud] = await api['media.importPaths']([wav], 'audio');
+    const pl0 = store.all('playlists')[0]; pl0.items.unshift({ id: 'tt', type: 'title', title: 'Alabanza' }); pl0.items.push({ id: 'au', type: 'media', refId: aud.id }); store.save('playlists');
+    await w.webContents.executeJavaScript('location.reload()'); await wait(2500);
+    api['live.cmd']({ action: 'player', op: 'play', id: aud.id });
+    await wait(2200);
+    await shot(w, path.join(dir, '24-reproductor-audio.png'));
+    log.push('Reproductor: ' + JSON.stringify(live.state.player));
+    await w.webContents.executeJavaScript(`window.__go('team')`); await wait(1500);
+    await shot(w, path.join(dir, '25-agenda.png'));
+    api['live.cmd']({ action: 'player', op: 'stop' });
+    try { const ed = await api['export.images']({ spec: { kind: 'song', id: chordSong.id }, size: '1280x720', format: 'jpg', dir: path.join(dir, 'export') }); log.push('Exportadas: ' + fs.readdirSync(ed).join(',')); } catch (e) { log.push('EXPORT ERROR ' + e.message); }
+    log.push('Slides canción acordes: ' + JSON.stringify(live.snapshot().item?.slides?.[0]));
     // Editor de canción abierto
     await w.webContents.executeJavaScript(`window.__go('songs', { songId: '${'${first.id}'}' })`.replace('${first.id}', first.id));
     await wait(1300); await shot(w, path.join(dir, '16-editor-cancion.png'));

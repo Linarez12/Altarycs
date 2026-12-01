@@ -1,26 +1,58 @@
 // Importador de respaldos de Holyrics.
-// Holyrics guarda/exporta datos en varios formatos según la versión; este módulo es
-// tolerante y reconoce lo que puede, reportando lo que NO pudo leer (nunca descarta en silencio):
-//   • "Holyrics File JSON" (Canciones > Exportar): lista de { title, artist, author, key, bpm, lyrics:{ paragraphs:[{description,text}] } }
-//   • .mufl (lista de canciones serializada con Java)
-//   • .hpls / .hpl (listas de reproducción serializadas con Java) — mejor esfuerzo
-//   • .txt (exportación masiva de canciones en texto: "Título: …\nArtista: …\n\nestrofas")
-//   • Respaldos .zip y carpetas extraídas (se recorren recursivamente, incluidos zips anidados)
-//   • Imágenes y videos del respaldo (fondos) -> biblioteca de medios
-// Flujo: analyze() => reporte previo (sin tocar nada)  •  commit() => importa y devuelve reporte final.
+//
+// Holyrics guarda su respaldo completo como .hbac (Herramientas > Copia de seguridad > Archivo > Guardar).
+// Su estructura interna no está documentada públicamente y cambia entre versiones, así que este
+// lector NO depende de nombres de carpeta: abre el contenedor y reconoce cada archivo por su
+// contenido ("bytes mágicos"), sin importar la extensión:
+//   • ZIP (incl. .hbac/.zip/.bkp y zips anidados)  • GZIP  • TAR
+//   • SQLite (busca tablas con canciones, letras o versículos; también JSON guardado en columnas)
+//   • Serialización Java (.mufl, .hpls y objetos internos de Holyrics)
+//   • JSON: "Holyrics File JSON" (lyrics.paragraphs) y el modelo actual de Holyrics (slides, order,
+//     translations, key, bpm, time_sig, groups, tags…), listas, Biblias en JSON
+//   • XML: OpenLyrics, Biblias Zefania/OpenSong   • TXT de canciones
+//   • Imágenes, videos y audios -> biblioteca de medios (copiados por flujo, sin llenar la RAM)
+// Todo lo que no se reconoce queda en el reporte, y se puede exportar un diagnóstico.
 const fs = require('fs');
 const path = require('path');
-const AdmZip = require('adm-zip');
+const zlib = require('zlib');
 const { parseLyrics, norm } = require('../songs');
-const { kindOf } = require('../media');
+const { kindOf, UNSUPPORTED_MEDIA_EXT } = require('../media');
 
-let javaDeser = null;
-try { javaDeser = require('java-deserialization'); } catch {}
+let javaDeser = null; try { javaDeser = require('java-deserialization'); } catch {}
+let yauzl = null; try { yauzl = require('yauzl'); } catch {}
+let sqlJsPromise = null;
+const sqlJs = () => (sqlJsPromise = sqlJsPromise || require('sql.js')());
 
-const MAX_ENTRY = 600 * 1024 * 1024; // ignora archivos gigantes dentro del zip
+// Numeración de libros de los módulos MyBible (.SQLite3), muy usados como Biblias en Holyrics
+const MYBIBLE = new Map([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 190, 220, 230, 240, 250, 260, 290, 300, 310, 330, 340, 350, 360, 370, 380, 390, 400, 410, 420, 430, 440, 450, 460,
+  470, 480, 490, 500, 510, 520, 530, 540, 550, 560, 570, 580, 590, 600, 610, 620, 630, 640, 650, 660, 670, 680, 690, 700, 710, 720, 730].map((n, i) => [n, i]));
+const MAX_TEXT_ENTRY = 300 * 1024 * 1024;   // archivos de datos que se leen a memoria
+const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+const cleanMulti = s => String(s ?? '').replace(/\r/g, '').replace(/ /g, ' ').replace(/[ \t]+$/gm, '').trim();
 
+// ---------- Detección por contenido ----------
+function sniff(buf, name = '') {
+  if (!buf || buf.length < 2) return 'empty';
+  if (buf[0] === 0x50 && buf[1] === 0x4b) return 'zip';
+  if (buf[0] === 0x1f && buf[1] === 0x8b) return 'gzip';
+  if (buf[0] === 0xac && buf[1] === 0xed) return 'java';
+  if (buf.length > 16 && buf.slice(0, 15).toString() === 'SQLite format 3') return 'sqlite';
+  if (buf.length > 262 && buf.slice(257, 262).toString() === 'ustar') return 'tar';
+  const head = buf.slice(0, 400).toString('utf8').replace(/^﻿/, '').trimStart();
+  if (head[0] === '{' || head[0] === '[') return 'json';
+  if (head.startsWith('<')) return 'xml';
+  const ext = path.extname(name).toLowerCase();
+  if (ext === '.txt' || ext === '.lyrics') return 'txt';
+  if (kindOf(name)) return kindOf(name);
+  if (UNSUPPORTED_MEDIA_EXT.includes(ext)) return 'unsupported-media';
+  // ¿texto plano?
+  const sample = buf.slice(0, 2000);
+  const bin = [...sample].filter(b => b === 0 || (b < 9)).length;
+  return bin ? 'binary' : 'text';
+}
+
+// ---------- Cabecera "Título: …" de Holyrics ----------
 const HEADER_LINE = /^\s*(t[ií]tulo|title|artista|artist|autor|author|compositor|tom|tono|key|bpm|tempo|ordem|orden|anota[çc][ãa]o|nota|copyright)\s*:\s*(.*)$/i;
-
 function readHeader(text) {
   const lines = String(text || '').split('\n').filter(l => l.trim());
   if (!lines.length || !lines.every(l => HEADER_LINE.test(l))) return null;
@@ -28,127 +60,180 @@ function readHeader(text) {
   for (const l of lines) {
     const [, label, value] = HEADER_LINE.exec(l);
     const k = label.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const key = { titulo: 'title', title: 'title', artista: 'artist', artist: 'artist', autor: 'author', author: 'author', compositor: 'author', tom: 'key', tono: 'key', key: 'key' }[k] || k;
-    out[key] = value.trim();
+    out[{ titulo: 'title', title: 'title', artista: 'artist', artist: 'artist', autor: 'author', author: 'author', compositor: 'author', tom: 'key', tono: 'key', key: 'key' }[k] || k] = value.trim();
   }
   return out;
 }
 
-const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
-
-// ---- Holyrics File JSON ----
-function isHolyricsJson(data) {
-  return (Array.isArray(data) ? data : [data]).some(s => s && typeof s.title === 'string' && (Array.isArray(s.lyrics?.paragraphs) || typeof s.lyrics === 'string'));
+// Quita formato enriquecido de Holyrics (<b>, <i>, <color>…) y deja texto plano
+function stripStyled(t) {
+  return cleanMulti(String(t ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
 }
 
-function songFromHolyrics(s) {
+// ---------- Canción desde cualquier objeto con "forma de canción" ----------
+function songFromAny(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const title0 = o.title ?? o.titulo ?? o.name ?? o.nome ?? o.music_title;
+  if (typeof title0 !== 'string' || !title0.trim()) return null;
   let sections = [];
   let head = null;
-  if (Array.isArray(s.lyrics?.paragraphs)) {
-    const paras = s.lyrics.paragraphs.map(p => ({ text: String(p?.text ?? '').replace(/\r/g, '').trim(), desc: clean(p?.description) }));
-    head = readHeader(paras[0]?.text);
-    if (head) paras.shift();
+  let order = null;
+  const slides = Array.isArray(o.slides) ? o.slides : Array.isArray(o.paragraphs) ? o.paragraphs : Array.isArray(o.lyrics?.paragraphs) ? o.lyrics.paragraphs : null;
+
+  if (slides && slides.some(s => s && (typeof s === 'string' || s.text || s.styled_text || s.content))) {
+    const raw = slides.map(s => typeof s === 'string' ? { text: stripStyled(s), desc: '' } : {
+      text: stripStyled(s.text ?? s.content ?? s.styled_text ?? ''),
+      desc: clean(s.slide_description ?? s.description ?? s.label ?? ''),
+      tr: s.translations && typeof s.translations === 'object' ? Object.values(s.translations).find(v => typeof v === 'string' && v.trim()) : null
+    });
+    head = readHeader(raw[0]?.text);
+    if (head) raw.shift();
     let verse = 0;
-    const byLabel = new Map();
-    for (const p of paras) {
-      if (!p.text) continue;
-      // El párrafo puede traer su propia etiqueta en la primera línea: "[Coro]"
+    const indexLabel = [];
+    const used = new Map();
+    raw.forEach((p, i) => {
+      if (!p.text) { indexLabel[i] = null; return; }
+      let label = p.desc;
+      let text = p.text;
       const parsed = parseLyrics(p.text);
-      for (const sec of parsed) {
-        let label = p.desc || (/^Verso \d+$/.test(sec.label) ? '' : sec.label);
-        if (!label) label = `Verso ${++verse}`;
-        if (byLabel.has(label.toLowerCase()) && byLabel.get(label.toLowerCase()) !== sec.text && !p.desc) label = `Verso ${++verse}`;
-        byLabel.set(label.toLowerCase(), sec.text);
-        sections.push({ label, text: sec.text });
-      }
+      if (parsed.length === 1 && !/^Verso \d+$/.test(parsed[0].label)) { label = label || parsed[0].label; text = parsed[0].text; }
+      const vm = /^(verso|verse|estrofa|stanza)\s*(\d+)$/i.exec(label);
+      if (vm) verse = Math.max(verse, Number(vm[2]));
+      if (!label) label = `Verso ${++verse}`;
+      if (used.has(label.toLowerCase()) && used.get(label.toLowerCase()) !== text) { let n = 2; while (used.has(`${label} ${n}`.toLowerCase())) n++; label = `${label} ${n}`; }
+      if (!used.has(label.toLowerCase())) { used.set(label.toLowerCase(), text); sections.push({ label, text, ...(p.tr ? { translation: stripStyled(p.tr) } : {}) }); }
+      indexLabel[i] = label;
+    });
+    // "order": "1,2,1,3" (índices desde 1) -> etiquetas
+    if (typeof o.order === 'string' && /\d/.test(o.order)) {
+      const off = head ? 1 : 0;
+      order = o.order.split(',').map(x => indexLabel[Number(x.trim()) - 1 - off]).filter(Boolean);
+      if (order.length < 2) order = null;
     }
-  } else if (typeof s.lyrics === 'string') {
-    const blocks = s.lyrics.replace(/\r/g, '').split(/\n\s*\n/);
+  } else {
+    const txt = typeof o.lyrics === 'string' ? o.lyrics : typeof o.letra === 'string' ? o.letra : typeof o.text === 'string' ? o.text : typeof o.content === 'string' ? o.content : '';
+    if (!txt.trim()) return null;
+    const blocks = stripStyled(txt).split(/\n\s*\n/);
     head = readHeader(blocks[0]);
-    sections = parseLyrics(head ? blocks.slice(1).join('\n\n') : s.lyrics);
+    sections = parseLyrics(head ? blocks.slice(1).join('\n\n') : blocks.join('\n\n'));
   }
-  const title = clean(head?.title) || clean(s.title) || clean(s.name);
+  const title = clean(head?.title) || clean(title0);
   if (!title || !sections.length) return null;
+  const groups = Array.isArray(o.groups) ? o.groups.map(g => clean(g?.name ?? g)).filter(Boolean) : [];
+  const tags = Array.isArray(o.tags) ? o.tags.map(clean).filter(Boolean) : [];
   return {
     title,
-    artist: clean(s.artist) || clean(head?.artist) || clean(s.author) || clean(head?.author),
-    author: clean(s.author) || clean(head?.author),
-    key: clean(s.key) || clean(head?.key),
-    bpm: Number(s.bpm) > 0 ? Number(s.bpm) : undefined,
-    copyright: clean(s.copyright) || undefined,
-    notes: clean(s.note) || undefined,
+    artist: clean(o.artist) || clean(head?.artist) || clean(o.author) || clean(head?.author),
+    author: clean(o.author) || clean(head?.author) || undefined,
+    key: clean(o.key) || clean(head?.key) || '',
+    bpm: Number(o.bpm) > 0 ? Number(o.bpm) : undefined,
+    timeSig: clean(o.time_sig) || undefined,
+    copyright: clean(o.copyright) || undefined,
+    notes: stripStyled(o.note ?? o.notes ?? '') || undefined,
+    group: groups[0] || undefined,
+    tags: ['holyrics', ...tags],
+    order: order || undefined,
     sections,
-    holyricsId: s.id ? String(s.id) : undefined
+    holyricsId: o.id != null ? String(o.id) : undefined
   };
 }
 
-// ---- .txt ----
+const songFromHolyrics = songFromAny; // compatibilidad
+
+function looksLikeSong(o) {
+  return o && typeof o === 'object' && !Array.isArray(o) && typeof (o.title ?? o.titulo ?? o.name ?? o.nome) === 'string' &&
+    (Array.isArray(o.slides) || Array.isArray(o.paragraphs) || Array.isArray(o.lyrics?.paragraphs) || typeof o.lyrics === 'string' || typeof o.letra === 'string');
+}
+function isHolyricsJson(data) { return (Array.isArray(data) ? data : [data]).some(looksLikeSong); }
+
+// ---------- .txt ----------
 function songFromTxt(text, filename) {
   const t = String(text).replace(/^﻿/, '').replace(/\r/g, '');
   const blocks = t.split(/\n\s*\n/);
   const head = readHeader(blocks[0]);
-  const body = head ? blocks.slice(1).join('\n\n') : t;
-  const sections = parseLyrics(body);
-  let title = head?.title;
-  let artist = head?.artist || '';
-  if (!title) { // "Título (Artista).txt"
-    const base = path.basename(filename).replace(/\.txt$/i, '');
+  const sections = parseLyrics(head ? blocks.slice(1).join('\n\n') : t);
+  let title = head?.title, artist = head?.artist || '';
+  if (!title) {
+    const base = path.basename(filename).replace(/\.[^.]+$/, '');
     const m = base.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
     title = m ? m[1] : base; artist = artist || (m ? m[2] : '');
   }
   if (!sections.length) return null;
-  return { title: clean(title), artist: clean(artist), key: head?.key || '', sections };
+  return { title: clean(title), artist: clean(artist), key: head?.key || '', sections, tags: ['holyrics'] };
 }
 
-// ---- Serialización Java (.mufl / .hpls) ----
-function walkJava(root, visit, seen = new Set(), depth = 0) {
-  if (!root || typeof root !== 'object' || seen.has(root) || depth > 40) return;
+// ---------- Recorrido genérico de objetos (Java y JSON) ----------
+function walk(root, visit, seen = new Set(), depth = 0) {
+  if (!root || typeof root !== 'object' || seen.has(root) || depth > 60) return;
   seen.add(root);
-  visit(root);
+  if (visit(root) === false) return; // false = no bajar más (ya se reconoció)
   const kids = [];
   if (Array.isArray(root)) kids.push(...root);
   else {
     for (const k of Object.keys(root)) kids.push(root[k]);
-    for (const k of ['list', 'obj', '@']) if (root[k]) kids.push(root[k]);
-    if (root.map instanceof Map) kids.push(...root.map.values());
+    if (root.map instanceof Map) kids.push(...root.map.keys(), ...root.map.values());
     if (root.set instanceof Set) kids.push(...root.set);
+    if (root.list) kids.push(root.list);
     if (root.extends) for (const v of Object.values(root.extends)) kids.push(v);
   }
-  for (const k of kids) walkJava(k, visit, seen, depth + 1);
+  for (const k of kids) walk(k, visit, seen, depth + 1);
 }
 
+// Java: los objetos de Holyrics tienen campos como title/artist/lyrics/slides/paragraphs
 function fromJava(buf) {
   if (!javaDeser) throw new Error('Lector de archivos Java no disponible');
   const objs = javaDeser.parse(buf);
   const songs = []; const titles = [];
-  walkJava(objs, o => {
+  walk(objs, o => {
     if (Array.isArray(o)) return;
-    const title = typeof o.title === 'string' ? o.title : (typeof o.name === 'string' && typeof o.lyrics === 'string' ? o.name : null);
-    if (!title) return;
-    if (typeof o.lyrics === 'string' && o.lyrics.trim()) {
-      const sections = parseLyrics(o.lyrics);
-      if (sections.length) songs.push({ title: clean(title), artist: clean(o.artist) || clean(o.author), key: clean(o.key), sections });
-    } else titles.push(clean(title));
+    const norm1 = javaToPlain(o);
+    if (looksLikeSong(norm1)) { const s = songFromAny(norm1); if (s) { songs.push(s); return false; } }
+    if (typeof o.title === 'string' && o.title.trim()) titles.push(clean(o.title));
   });
   return { songs, titles };
 }
+// Convierte listas/mapas Java a JS simple (sólo un nivel, suficiente para reconocer canciones)
+function javaToPlain(o) {
+  const out = { ...o };
+  for (const [k, v] of Object.entries(o)) {
+    if (v && typeof v === 'object') {
+      if (Array.isArray(v.list)) out[k] = v.list.map(x => (x && typeof x === 'object' ? javaToPlain(x) : x));
+      else if (Array.isArray(v)) out[k] = v.map(x => (x && typeof x === 'object' && !Array.isArray(x) ? { ...x } : x));
+    }
+  }
+  return out;
+}
 
-// ---- Analizador principal ----
+// ---------- TAR (lectura simple en memoria) ----------
+function* tarEntries(buf) {
+  let off = 0;
+  while (off + 512 <= buf.length) {
+    const name = buf.slice(off, off + 100).toString().replace(/\0.*$/s, '');
+    if (!name) break;
+    const size = parseInt(buf.slice(off + 124, off + 136).toString().replace(/\0.*$/s, '').trim() || '0', 8);
+    const type = String.fromCharCode(buf[off + 156] || 48);
+    const prefix = buf.slice(off + 345, off + 500).toString().replace(/\0.*$/s, '');
+    const data = buf.slice(off + 512, off + 512 + size);
+    if (type === '0' || type === '\0') yield { name: prefix ? prefix + '/' + name : name, data };
+    off += 512 + Math.ceil(size / 512) * 512;
+  }
+}
+
+// ---------- Importador ----------
 class HolyricsImporter {
   constructor() { this.reset(); }
   reset() {
-    this.result = { songs: [], playlists: [], media: [], bibles: [], unknown: [], warnings: [], files: 0 };
+    this.result = { songs: [], playlists: [], media: [], bibles: [], unknown: [], warnings: [], files: 0, entries: [], containers: [] };
+    this._zipFiles = new Set();
   }
+
+  log(name, size, kind, note = '') { if (this.result.entries.length < 20000) this.result.entries.push({ name, size, kind, note }); }
 
   async analyze(paths) {
     this.reset();
     for (const p of paths) await this._visitPath(p);
-    // Duplicados dentro del propio respaldo
-    const seen = new Map();
-    this.result.songs = this.result.songs.filter(s => {
-      const k = norm(s.title) + '|' + norm(s.artist);
-      if (seen.has(k)) return false; seen.set(k, true); return true;
-    });
+    const seen = new Set();
+    this.result.songs = this.result.songs.filter(s => { const k = norm(s.title) + '|' + norm(s.artist); if (seen.has(k)) return false; seen.add(k); return true; });
     return this.summary();
   }
 
@@ -156,88 +241,234 @@ class HolyricsImporter {
     const r = this.result;
     const have = new Set(existingSongs.map(s => norm(s.title) + '|' + norm(s.artist)));
     return {
-      files: r.files,
+      files: r.files, containers: r.containers,
       songs: r.songs.length,
       duplicates: r.songs.filter(s => have.has(norm(s.title) + '|' + norm(s.artist))).length,
       playlists: r.playlists.length,
+      bibles: r.bibles.map(b => ({ name: b.name, books: b.books.filter(x => x && x.length).length })),
       media: r.media.length,
       mediaImages: r.media.filter(m => m.kind === 'image').length,
       mediaVideos: r.media.filter(m => m.kind === 'video').length,
-      unknown: r.unknown.slice(0, 200),
-      unknownCount: r.unknown.length,
+      mediaAudios: r.media.filter(m => m.kind === 'audio').length,
+      unknown: r.unknown.slice(0, 200), unknownCount: r.unknown.length,
       warnings: r.warnings.slice(0, 200),
       sample: r.songs.slice(0, 12).map(s => ({ title: s.title, artist: s.artist, sections: s.sections.length }))
     };
   }
 
-  async _visitPath(p) {
-    const st = fs.statSync(p);
-    if (st.isDirectory()) {
-      for (const f of fs.readdirSync(p)) await this._visitPath(path.join(p, f));
-      return;
-    }
-    if (st.size > MAX_ENTRY) { this.result.warnings.push(`Archivo demasiado grande, omitido: ${path.basename(p)}`); return; }
-    const kind = kindOf(p);
-    if (kind) { this.result.files++; this.result.media.push({ kind, name: path.basename(p), path: p }); return; }
-    await this._visitBuffer(fs.readFileSync(p), p);
+  // Texto con todo lo que se encontró, para soporte técnico
+  diagnostic() {
+    const r = this.result;
+    const lines = [`Altarycs — diagnóstico de respaldo de Holyrics (${new Date().toISOString()})`, `Contenedores: ${r.containers.join(', ') || '—'}`,
+      `Canciones: ${r.songs.length} • Listas: ${r.playlists.length} • Biblias: ${r.bibles.length} • Medios: ${r.media.length} • No reconocidos: ${r.unknown.length}`, '', 'ARCHIVOS:'];
+    for (const e of r.entries) lines.push(`${e.kind.padEnd(16)} ${String(e.size).padStart(11)}  ${e.name}${e.note ? '  — ' + e.note : ''}`);
+    if (r.warnings.length) lines.push('', 'AVISOS:', ...r.warnings);
+    return lines.join('\n');
   }
 
-  async _visitBuffer(buf, name, zipSource) {
-    const ext = path.extname(name).toLowerCase();
+  async _visitPath(p) {
+    const st = fs.statSync(p);
+    if (st.isDirectory()) { for (const f of fs.readdirSync(p)) await this._visitPath(path.join(p, f)); return; }
+    const kind = kindOf(p);
+    if (kind) { this.result.files++; this.log(p, st.size, kind); this.result.media.push({ kind, name: path.basename(p), path: p }); return; }
+    // Leer sólo la cabecera para decidir
+    const fd = fs.openSync(p, 'r'); const head = Buffer.alloc(600); fs.readSync(fd, head, 0, 600, 0); fs.closeSync(fd);
+    const type = sniff(head, p);
+    if (type === 'zip' && yauzl) { this.result.containers.push(`${path.basename(p)} (ZIP${/\.hbac$/i.test(p) ? ' — respaldo .hbac' : ''})`); return this._visitZipFile(p); }
+    if (st.size > MAX_TEXT_ENTRY) { this.result.warnings.push(`Archivo demasiado grande para analizar: ${path.basename(p)}`); return; }
+    await this._visitBuffer(fs.readFileSync(p), p, 0);
+  }
+
+  // ZIP desde disco por flujo: los medios NO se cargan en memoria (sólo se anotan)
+  _visitZipFile(file) {
+    return new Promise((resolve, reject) => {
+      yauzl.open(file, { lazyEntries: true, autoClose: true, decodeStrings: true }, (err, zip) => {
+        if (err) return reject(err);
+        this._zipFiles.add(file);
+        zip.on('entry', async entry => {
+          try {
+            if (/\/$/.test(entry.fileName)) return zip.readEntry();
+            const k = kindOf(entry.fileName);
+            this.result.files++;
+            if (k) { this.log(entry.fileName, entry.uncompressedSize, k); this.result.media.push({ kind: k, name: path.basename(entry.fileName), zipFile: file, zipEntry: entry.fileName }); return zip.readEntry(); }
+            const ext = path.extname(entry.fileName).toLowerCase();
+            if (UNSUPPORTED_MEDIA_EXT.includes(ext)) { this.log(entry.fileName, entry.uncompressedSize, 'media-no-soport.'); this.result.warnings.push(`Formato no compatible (convertilo a MP4/JPG/MP3): ${entry.fileName}`); return zip.readEntry(); }
+            if (entry.uncompressedSize > MAX_TEXT_ENTRY) { this.log(entry.fileName, entry.uncompressedSize, 'omitido', 'muy grande'); return zip.readEntry(); }
+            const buf = await new Promise((res, rej) => zip.openReadStream(entry, (e, s) => { if (e) return rej(e); const chunks = []; s.on('data', c => chunks.push(c)); s.on('end', () => res(Buffer.concat(chunks))); s.on('error', rej); }));
+            await this._visitBuffer(buf, entry.fileName, 1, true);
+          } catch (e) { this.result.warnings.push(`No se pudo leer ${entry.fileName}: ${e.message}`); }
+          zip.readEntry();
+        });
+        zip.on('end', resolve);
+        zip.on('error', reject);
+        zip.readEntry();
+      });
+    });
+  }
+
+  async _visitBuffer(buf, name, depth = 0, counted = false) {
     const base = path.basename(name);
-    this.result.files++;
+    if (!counted) this.result.files++;
+    if (depth > 6) { this.log(name, buf.length, 'omitido', 'anidado demasiado profundo'); return; }
+    const type = sniff(buf, name);
     try {
-      if (ext === '.zip' || ext === '.hbac' || ext === '.bkp' || (buf[0] === 0x50 && buf[1] === 0x4b)) {
-        const zip = new AdmZip(buf);
-        for (const e of zip.getEntries()) {
-          if (e.isDirectory) continue;
-          if (e.header.size > MAX_ENTRY) { this.result.warnings.push(`Omitido (muy grande): ${e.entryName}`); continue; }
-          const k = kindOf(e.entryName);
-          if (k) { this.result.files++; this.result.media.push({ kind: k, name: path.basename(e.entryName), zipEntry: e.entryName, zipBuf: buf }); continue; }
-          await this._visitBuffer(e.getData(), e.entryName, name);
-        }
-        return;
-      }
-      if (ext === '.json' || buf.slice(0, 1).toString() === '[' || buf.slice(0, 1).toString() === '{') {
-        const data = JSON.parse(buf.toString('utf8').replace(/^﻿/, ''));
-        if (isHolyricsJson(data)) {
-          let bad = 0;
-          for (const s of Array.isArray(data) ? data : [data]) { const song = songFromHolyrics(s); if (song) this.result.songs.push(song); else bad++; }
-          if (bad) this.result.warnings.push(`${bad} canción(es) sin letra en ${base} (no se importan)`);
+      switch (type) {
+        case 'zip': {
+          this.log(name, buf.length, 'zip');
+          if (depth === 0) this.result.containers.push(`${base} (ZIP)`);
+          const AdmZip = require('adm-zip');
+          const zip = new AdmZip(buf);
+          for (const e of zip.getEntries()) {
+            if (e.isDirectory) continue;
+            const k = kindOf(e.entryName);
+            if (k) { this.result.files++; this.log(e.entryName, e.header.size, k); this.result.media.push({ kind: k, name: path.basename(e.entryName), buffer: e.getData() }); continue; }
+            await this._visitBuffer(e.getData(), `${name}/${e.entryName}`, depth + 1);
+          }
           return;
         }
-        // Lista de reproducción en JSON: { title|name, items|musics: [...] }
-        const items = data.items || data.musics || data.media_playlist;
-        if (Array.isArray(items)) {
-          this.result.playlists.push({ name: clean(data.name || data.title) || base, titles: items.map(i => clean(i.title || i.name)).filter(Boolean) });
+        case 'gzip': this.log(name, buf.length, 'gzip'); if (depth === 0) this.result.containers.push(`${base} (GZIP)`); return this._visitBuffer(zlib.gunzipSync(buf), name.replace(/\.gz$/i, '') + '#', depth + 1, true);
+        case 'tar': {
+          this.log(name, buf.length, 'tar'); if (depth === 0) this.result.containers.push(`${base} (TAR)`);
+          for (const e of tarEntries(buf)) {
+            const k = kindOf(e.name);
+            this.result.files++;
+            if (k) { this.log(e.name, e.data.length, k); this.result.media.push({ kind: k, name: path.basename(e.name), buffer: Buffer.from(e.data) }); }
+            else await this._visitBuffer(e.data, `${name}/${e.name}`, depth + 1, true);
+          }
           return;
         }
-        this.result.unknown.push(`${name} (JSON con estructura desconocida)`);
-        return;
+        case 'sqlite': return this._visitSqlite(buf, name);
+        case 'java': {
+          const { songs, titles } = fromJava(buf);
+          this.result.songs.push(...songs);
+          const isPl = /\.(hpls|hpl)$/i.test(name) || (!songs.length && titles.length);
+          if (isPl && titles.length) this.result.playlists.push({ name: base.replace(/\.[^.]+$/, ''), titles: [...new Set(titles)] });
+          this.log(name, buf.length, 'java', `${songs.length} canciones${isPl ? `, lista de ${titles.length}` : ''}`);
+          if (!songs.length && !titles.length) this.result.unknown.push(`${name} (objeto Java sin canciones)`);
+          return;
+        }
+        case 'json': return this._visitJson(JSON.parse(buf.toString('utf8').replace(/^﻿/, '')), name, buf.length);
+        case 'xml': return this._visitXml(buf.toString('utf8'), name, buf.length);
+        case 'txt': case 'text': {
+          const song = songFromTxt(buf.toString('utf8'), name);
+          if (song && type === 'txt') { this.result.songs.push(song); this.log(name, buf.length, 'canción (txt)'); }
+          else { this.log(name, buf.length, 'texto'); this.result.unknown.push(name); }
+          return;
+        }
+        case 'unsupported-media': this.log(name, buf.length, 'media-no-soport.'); this.result.warnings.push(`Formato no compatible (convertilo a MP4/JPG/MP3): ${base}`); return;
+        default: this.log(name, buf.length, type); this.result.unknown.push(name);
       }
-      if (ext === '.txt') {
-        const song = songFromTxt(buf.toString('utf8'), name);
-        if (song) this.result.songs.push(song); else this.result.unknown.push(`${name} (texto vacío)`);
-        return;
-      }
-      if (ext === '.mufl' || ext === '.hpls' || ext === '.hpl' || ext === '.mus' || (buf[0] === 0xac && buf[1] === 0xed)) {
-        const { songs, titles } = fromJava(buf);
-        this.result.songs.push(...songs);
-        if ((ext === '.hpls' || ext === '.hpl' || !songs.length) && titles.length)
-          this.result.playlists.push({ name: base.replace(/\.[^.]+$/, ''), titles: [...new Set([...titles, ...songs.map(s => s.title)])] });
-        if (!songs.length && !titles.length) this.result.unknown.push(`${name} (serializado Java sin canciones reconocibles)`);
-        return;
-      }
-      this.result.unknown.push(name + (zipSource ? '' : ''));
     } catch (e) {
+      this.log(name, buf.length, type, 'error: ' + e.message);
       this.result.warnings.push(`No se pudo leer ${base}: ${e.message}`);
     }
   }
 
-  // Importa a la base de datos. mode: 'skip' | 'rename' | 'replace' para canciones duplicadas.
-  async commit({ store, media, mode = 'skip', importMedia = true, importPlaylists = true, group = 'Holyrics' }) {
+  _visitJson(data, name, size) {
+    let songs = 0, bible = null;
+    // ¿Biblia en JSON?
+    try { const { parseJsonBible } = require('../bible'); if (!looksLikeSong(Array.isArray(data) ? data[0] : data)) { const b = parseJsonBible(data); if (b && b.filter(x => x && x.length).length >= 5) bible = b; } } catch {}
+    if (bible) { this.result.bibles.push({ name: path.basename(name).replace(/\.[^.]+$/, ''), books: bible }); this.log(name, size, 'biblia (json)'); return; }
+    walk(data, o => {
+      if (looksLikeSong(o)) { const s = songFromAny(o); if (s) { this.result.songs.push(s); songs++; return false; } }
+      // Listas de reproducción: { name|title, items|musics|lyrics_playlist: [...] }
+      const items = !Array.isArray(o) && (o.items || o.musics || o.lyrics_playlist || o.songs);
+      if (Array.isArray(items) && items.length && items.every(i => i && typeof i === 'object') && !items.some(looksLikeSong)) {
+        const titles = items.map(i => clean(i.title || i.name || i.song?.title || i.lyrics?.title)).filter(Boolean);
+        if (titles.length) { this.result.playlists.push({ name: clean(o.name || o.title) || path.basename(name), titles }); }
+      }
+    });
+    this.log(name, size, 'json', songs ? `${songs} canciones` : '');
+    if (!songs) this.result.unknown.push(`${name} (JSON sin canciones)`);
+  }
+
+  _visitXml(xml, name, size) {
+    // OpenLyrics
+    if (/<song[\s>][\s\S]*<lyrics>/i.test(xml)) {
+      const title = (xml.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1];
+      const author = (xml.match(/<author[^>]*>([\s\S]*?)<\/author>/i) || [])[1];
+      const sections = [];
+      const vre = /<verse\b([^>]*)>([\s\S]*?)<\/verse>/gi; let m;
+      while ((m = vre.exec(xml))) {
+        const nm = (m[1].match(/name="([^"]*)"/) || [])[1] || '';
+        const lab = { v: 'Verso', c: 'Coro', b: 'Puente', p: 'Pre-coro', e: 'Final', i: 'Intro' }[nm[0]?.toLowerCase()] || 'Verso';
+        const num = nm.replace(/\D/g, '');
+        sections.push({ label: `${lab}${num ? ' ' + num : ''}`, text: stripStyled(m[2].replace(/<lines[^>]*>/gi, '').replace(/<\/lines>/gi, '\n')) });
+      }
+      if (title && sections.length) { this.result.songs.push({ title: stripStyled(title), artist: stripStyled(author || ''), sections, tags: ['holyrics'] }); this.log(name, size, 'canción (OpenLyrics)'); return; }
+    }
+    // Biblias XML
+    try {
+      const { parseZefaniaPublic, parseOpenSongPublic } = require('../bible');
+      let books = null;
+      if (/<BIBLEBOOK/i.test(xml)) books = parseZefaniaPublic(xml);
+      else if (/<b\s+n=/i.test(xml)) books = parseOpenSongPublic(xml);
+      if (books && books.filter(x => x && x.length).length) {
+        const title = (xml.match(/<title>([^<]+)<\/title>/i) || [])[1] || (xml.match(/biblename="([^"]+)"/i) || [])[1];
+        this.result.bibles.push({ name: clean(title) || path.basename(name).replace(/\.[^.]+$/, ''), books });
+        this.log(name, size, 'biblia (xml)'); return;
+      }
+    } catch {}
+    this.log(name, size, 'xml'); this.result.unknown.push(`${name} (XML)`);
+  }
+
+  async _visitSqlite(buf, name) {
+    const SQL = await sqlJs();
+    const db = new SQL.Database(new Uint8Array(buf));
+    const found = { songs: 0, bible: false };
+    try {
+      const tables = db.exec("SELECT name FROM sqlite_master WHERE type='table'")[0]?.values.map(v => v[0]) || [];
+      for (const t of tables) {
+        const colsRes = db.exec(`PRAGMA table_info("${t.replace(/"/g, '""')}")`)[0];
+        const cols = colsRes ? colsRes.values.map(v => String(v[1])) : [];
+        const lc = cols.map(c => c.toLowerCase());
+        const pick = (...names) => cols[lc.findIndex(c => names.includes(c))];
+        // Biblia: libro/capítulo/versículo/texto
+        const cB = pick('book', 'book_number', 'book_id', 'b', 'livro', 'libro'), cC = pick('chapter', 'c', 'capitulo', 'capítulo'), cV = pick('verse', 'v', 'versiculo', 'versículo'), cT = pick('text', 'scripture', 't', 'texto', 'content');
+        if (cB && cC && cV && cT) {
+          const books = [];
+          const res = db.exec(`SELECT "${cB}","${cC}","${cV}","${cT}" FROM "${t}"`)[0];
+          const rows = res?.values || [];
+          const nums = rows.map(r => Number(r[0])).filter(n => n > 0);
+          const myBible = nums.some(n => n > 66); // MyBible numera los libros 10, 20, 30… (con huecos)
+          const toIndex = n => myBible ? (MYBIBLE.has(n) ? MYBIBLE.get(n) : -1) : n - 1;
+          for (const [b, c, v, tx] of rows) {
+            const bi = toIndex(Number(b)); if (!(bi >= 0 && bi < 66)) continue;
+            books[bi] = books[bi] || []; const ch = (books[bi][Number(c) - 1] = books[bi][Number(c) - 1] || []);
+            ch[Number(v) - 1] = stripStyled(tx);
+          }
+          if (books.filter(Boolean).length >= 5) { this.result.bibles.push({ name: path.basename(name).replace(/\.[^.]+$/, ''), books }); found.bible = true; continue; }
+        }
+        // Canciones por columnas
+        const cTitle = pick('title', 'titulo', 'título', 'name', 'nome');
+        const cLyr = pick('lyrics', 'letra', 'text', 'texto', 'content', 'conteudo', 'paragraphs', 'slides');
+        const res = db.exec(`SELECT * FROM "${t}" LIMIT 100000`)[0];
+        if (!res) continue;
+        for (const row of res.values) {
+          const obj = {}; res.columns.forEach((c, i) => { obj[c] = row[i]; });
+          let song = null;
+          if (cTitle && cLyr && typeof obj[cLyr] === 'string') {
+            let lyr = obj[cLyr];
+            if (/^\s*[[{]/.test(lyr)) { try { const j = JSON.parse(lyr); song = songFromAny({ ...obj, [cLyr]: undefined, slides: Array.isArray(j) ? j : j.slides || j.paragraphs, lyrics: Array.isArray(j) ? undefined : j }); } catch {} }
+            if (!song) song = songFromAny({ title: obj[cTitle], artist: obj[pick('artist', 'artista', 'author', 'autor')], key: obj[pick('key', 'tom', 'tono')], lyrics: lyr });
+          }
+          // JSON guardado en cualquier columna (almacenes clave/valor)
+          if (!song) for (const v of row) {
+            if (typeof v === 'string' && v.length > 20 && /^\s*\{/.test(v)) { try { const j = JSON.parse(v); if (looksLikeSong(j)) { song = songFromAny(j); break; } } catch {} }
+            else if (v instanceof Uint8Array && v[0] === 0xac && v[1] === 0xed) { try { const r = fromJava(Buffer.from(v)); if (r.songs[0]) { song = r.songs[0]; break; } } catch {} }
+          }
+          if (song) { this.result.songs.push(song); found.songs++; }
+        }
+      }
+      this.log(name, buf.length, 'sqlite', `${tables.length} tablas, ${found.songs} canciones${found.bible ? ', biblia' : ''}`);
+      if (!found.songs && !found.bible) this.result.unknown.push(`${name} (SQLite: ${tables.join(', ')})`);
+    } finally { db.close(); }
+  }
+
+  // ---------- Importar ----------
+  async commit({ store, media, bibles, mode = 'skip', importMedia = true, importPlaylists = true, importBibles = true, group = 'Holyrics', onProgress } = {}) {
     const r = this.result;
-    const report = { songsImported: 0, songsSkipped: 0, songsReplaced: 0, playlistsImported: 0, mediaImported: 0, mediaFailed: 0, missingInPlaylists: 0, warnings: [...r.warnings] };
+    const report = { songsImported: 0, songsSkipped: 0, songsReplaced: 0, playlistsImported: 0, biblesImported: 0, mediaImported: 0, mediaFailed: 0, missingInPlaylists: 0, warnings: [...r.warnings] };
     const index = new Map(store.all('songs').map(s => [norm(s.title) + '|' + norm(s.artist), s]));
     const titleIndex = new Map();
     for (const s of r.songs) {
@@ -246,40 +477,54 @@ class HolyricsImporter {
       let saved;
       if (exists && mode === 'skip') { report.songsSkipped++; titleIndex.set(norm(s.title), exists.id); continue; }
       if (exists && mode === 'replace') { saved = store.upsert('songs', { ...exists, ...s, id: exists.id }); report.songsReplaced++; }
-      else saved = store.upsert('songs', { ...s, title: exists ? `${s.title} (Holyrics)` : s.title, group: s.group || group, tags: ['holyrics'] });
+      else saved = store.upsert('songs', { ...s, title: exists ? `${s.title} (Holyrics)` : s.title, group: s.group || group });
       report.songsImported++;
       titleIndex.set(norm(s.title), saved.id);
     }
     for (const s of store.all('songs')) if (!titleIndex.has(norm(s.title))) titleIndex.set(norm(s.title), s.id);
     if (importPlaylists) for (const pl of r.playlists) {
       const items = [];
-      for (const t of pl.titles) {
-        const id = titleIndex.get(norm(t));
-        if (id) items.push({ id: 'it' + Math.random().toString(36).slice(2, 9), type: 'song', refId: id });
-        else report.missingInPlaylists++;
-      }
+      for (const t of pl.titles) { const id = titleIndex.get(norm(t)); if (id) items.push({ id: 'it' + Math.random().toString(36).slice(2, 9), type: 'song', refId: id }); else report.missingInPlaylists++; }
       store.upsert('playlists', { name: pl.name + ' (Holyrics)', date: new Date().toISOString().slice(0, 10), items });
       report.playlistsImported++;
     }
+    if (importBibles && bibles) for (const b of r.bibles) {
+      try { bibles.importParsed(b.books, { name: b.name + ' (Holyrics)', abbr: b.name.slice(0, 8).toUpperCase() }); report.biblesImported++; }
+      catch (e) { report.warnings.push(`Biblia no importada (${b.name}): ${e.message}`); }
+    }
     if (importMedia) {
-      const zipCache = new Map();
+      const zips = new Map();
+      let n = 0;
       for (const m of r.media) {
+        onProgress?.(++n, r.media.length);
         try {
-          if (m.path) await media.importFile(m.path, { source: 'holyrics' });
-          else {
-            let zip = zipCache.get(m.zipBuf);
-            if (!zip) { zip = new AdmZip(m.zipBuf); zipCache.set(m.zipBuf, zip); }
-            await media.importBuffer(zip.getEntry(m.zipEntry).getData(), m.name, { source: 'holyrics' });
-          }
+          const role = m.kind === 'audio' ? 'audio' : 'background';
+          if (m.path) await media.importFile(m.path, { source: 'holyrics', role });
+          else if (m.buffer) await media.importBuffer(m.buffer, m.name, { source: 'holyrics', role });
+          else await media.importStream(await this._zipStream(zips, m.zipFile, m.zipEntry), m.name, { source: 'holyrics', role });
           report.mediaImported++;
         } catch (e) { report.mediaFailed++; report.warnings.push(`Medio no importado: ${m.name} (${e.message})`); }
       }
+      for (const z of zips.values()) z.close();
     }
     report.unknown = r.unknown.slice(0, 200);
     report.unknownCount = r.unknown.length;
-    this.reset(); // libera memoria (buffers de zip)
+    this.reset();
     return report;
+  }
+
+  // Abre (una vez por archivo) el zip y devuelve un flujo para la entrada pedida
+  async _zipStream(cache, file, entryName) {
+    let z = cache.get(file);
+    if (!z) {
+      z = await new Promise((res, rej) => yauzl.open(file, { lazyEntries: true, autoClose: false }, (e, zf) => e ? rej(e) : res(zf)));
+      z.index = await new Promise((res, rej) => { const map = new Map(); z.on('entry', en => { map.set(en.fileName, en); z.readEntry(); }); z.on('end', () => res(map)); z.on('error', rej); z.readEntry(); });
+      cache.set(file, z);
+    }
+    const entry = z.index.get(entryName);
+    if (!entry) throw new Error('entrada no encontrada');
+    return new Promise((res, rej) => z.openReadStream(entry, (e, s) => e ? rej(e) : res(s)));
   }
 }
 
-module.exports = { HolyricsImporter, songFromHolyrics, songFromTxt, fromJava, isHolyricsJson };
+module.exports = { HolyricsImporter, songFromHolyrics, songFromAny, songFromTxt, fromJava, isHolyricsJson, sniff, stripStyled };

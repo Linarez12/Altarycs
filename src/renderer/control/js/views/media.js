@@ -28,7 +28,7 @@ export async function render(root) {
 
   function renderTabs() {
     tabs.innerHTML = '';
-    for (const [id, l] of [['bg', 'Fondos'], ['logos', 'Logos'], ['web', 'Galerías web']]) tabs.appendChild(h('button.tab', { class: tab === id ? 'active' : '', onclick: () => { tab = id; renderTabs(); renderBody(); } }, l));
+    for (const [id, l] of [['bg', 'Fondos'], ['audio', 'Audios y videos'], ['logos', 'Logos'], ['web', 'Galerías web']]) tabs.appendChild(h('button.tab', { class: tab === id ? 'active' : '', onclick: () => { tab = id; renderTabs(); renderBody(); } }, l));
   }
 
   function tile(m) {
@@ -39,7 +39,7 @@ export async function render(root) {
       h('div.name', m.name + (m.source === 'ai' ? ' · IA' : m.source === 'web' ? ' · web' : m.source === 'holyrics' ? ' · Holyrics' : '')),
       h('div.tile-acts',
         h('button', { title: 'Aplicar como fondo en vivo', onclick: e => { e.stopPropagation(); call('live.cmd', { action: 'background', id: m.id }); } }, icon('send', 14)),
-        h('button', { title: 'Proyectar a pantalla completa (sin texto)', onclick: e => { e.stopPropagation(); sendLive({ kind: 'media', id: m.id }); } }, icon('fullscreen', 14)),
+        h('button', { title: m.type === 'video' ? 'Reproducir con sonido a pantalla completa' : 'Proyectar a pantalla completa (sin texto)', onclick: e => { e.stopPropagation(); sendLive({ kind: 'media', id: m.id }); } }, icon(m.type === 'video' ? 'play' : 'fullscreen', 14)),
         h('button', { title: 'Agregar a la lista', onclick: e => { e.stopPropagation(); addToPlaylist({ type: 'media', refId: m.id }); } }, icon('plus', 14)),
         m.builtin ? null : h('button', { title: 'Renombrar', onclick: async e => { e.stopPropagation(); const n = await prompt('Renombrar', 'Nombre', m.name); if (n) { await call('media.update', { id: m.id, name: n }); reloadData('media'); } } }, icon('edit', 14)),
         m.builtin ? null : h('button', { title: 'Eliminar', onclick: async e => { e.stopPropagation(); if (await confirmDialog(`¿Eliminar "${m.name}"?`)) { await call('media.delete', m.id); reloadData('media'); } } }, icon('trash', 14))));
@@ -62,7 +62,7 @@ export async function render(root) {
   function renderBody() {
     body.innerHTML = '';
     if (tab === 'bg') {
-      const items = S.data.media.filter(m => m.role !== 'logo' && (filter === 'all' || m.type === filter || (filter === 'ai' && m.source === 'ai')) && (!q || m.name.toLowerCase().includes(q))).slice().reverse();
+      const items = S.data.media.filter(m => m.role !== 'logo' && m.type !== 'audio' && (filter === 'all' || m.type === filter || (filter === 'ai' && m.source === 'ai')) && (!q || m.name.toLowerCase().includes(q))).slice().reverse();
       body.append(
         h('div.row.wrap', { style: { marginBottom: '10px' } },
           h('div.chips', [['all', 'Todos'], ['image', 'Imágenes'], ['video', 'Videos'], ['color', 'Colores y degradados'], ['ai', 'Creados con IA']].map(([f, l]) => h('button.chip', { class: filter === f ? 'on' : '', onclick: () => { filter = f; renderBody(); } }, l))),
@@ -72,6 +72,17 @@ export async function render(root) {
         dropZone('background'),
         h('div.bg-grid.big', { style: { marginTop: '12px' } }, items.map(tile)),
         h('p.hint', 'Doble clic = proyectar a pantalla completa. Pasá el mouse sobre un fondo para más acciones. Los videos se reproducen en bucle y sin sonido (cambialo en Configuración).'));
+    } else if (tab === 'audio') {
+      const list = S.data.media.filter(m => m.type === 'audio' || m.type === 'video').slice().reverse();
+      const p = S.live?.player || {};
+      body.append(
+        h('p.hint', 'Reproducí pistas, música de fondo, ofrendas o videos con sonido sin arrastrar ventanas. El audio suena en esta PC; el video se ve a pantalla completa en la proyección. Formatos: MP3, WAV, OGG, M4A, MP4, WEBM.'),
+        dropZone('audio'),
+        h('div.list', { style: { marginTop: '12px' } }, list.length ? list.map(m => h('div.li', { class: p.mediaId === m.id ? 'on-air' : '', ondblclick: () => call('live.cmd', { action: 'player', op: 'play', id: m.id }) },
+          icon(m.type === 'audio' ? 'music' : 'film', 16), h('div.t', h('b', m.name), h('small', (m.type === 'audio' ? 'Audio' : 'Video') + (m.source === 'holyrics' ? ' · Holyrics' : ''))),
+          btn(p.mediaId === m.id && p.status === 'playing' ? 'Pausa' : 'Reproducir', { icon: p.mediaId === m.id && p.status === 'playing' ? 'pause' : 'play', kind: 'sm primary', onClick: () => call('live.cmd', p.mediaId === m.id ? { action: 'player', op: 'toggle' } : { action: 'player', op: 'play', id: m.id }) }),
+          h('button.icon-btn', { title: 'Agregar a la lista del servicio', onclick: () => addToPlaylist({ type: 'media', refId: m.id }) }, icon('plus', 15)),
+          h('button.icon-btn', { title: 'Eliminar', onclick: async () => { if (await confirmDialog(`¿Eliminar "${m.name}"?`)) { await call('media.delete', m.id); reloadData('media'); } } }, icon('trash', 15)))) : h('div.empty', 'Sin audios ni videos todavía.')));
     } else if (tab === 'logos') {
       const logos = S.data.media.filter(m => m.role === 'logo');
       body.append(
@@ -108,5 +119,6 @@ export async function render(root) {
   root.appendChild(h('div.page', h('section.panel', h('div.panel-head', h('h2', icon('image', 17), 'Fondos y medios')), tabs, body)));
   renderTabs(); renderBody();
   ensureVideoThumbs().then(() => reloadData('media'));
-  return on('data', w => { if (w === 'media' || w === 'all') renderBody(); });
+  const offs = [on('data', w => { if (w === 'media' || w === 'all') renderBody(); }), on('live', () => { if (tab === 'audio') renderBody(); })];
+  return () => offs.forEach(f => f());
 }

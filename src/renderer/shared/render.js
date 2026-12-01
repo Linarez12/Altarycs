@@ -9,18 +9,23 @@ const DESIGN_W = 1920;
 
 function el(tag, cls, parent) { const e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.appendChild(e); return e; }
 
-export function createStage(root, { lite = false, interactive = false } = {}) {
+export function createStage(root, { lite = false, interactive = false, player = false, onPlayer } = {}) {
   root.classList.add('pj-stage');
   const bgA = el('div', 'pj-bg', root);
   const bgB = el('div', 'pj-bg', root);
   const overlay = el('div', 'pj-overlay', root);
   const textA = el('div', 'pj-text', root);
   const textB = el('div', 'pj-text', root);
+  const playerEl = el('div', 'pj-player', root);   // video del reproductor (pantalla completa, con sonido)
+  const footer = el('div', 'pj-footer', root);
+  const footL = el('span', null, footer), footR = el('span', null, footer);
+  const countEl = el('div', 'pj-count', root);     // cuenta regresiva a pantalla completa
+  const clockEl = el('div', 'pj-clock', root);
   const logo = el('div', 'pj-logo', root);
   const black = el('div', 'pj-black', root);
   const alertEl = el('div', 'pj-alert', root);
   const timerEl = el('div', 'pj-timer', root);
-  let bgFront = bgA, bgKey = null, textFront = textA, lastTextKey = null, lastSnap = null, timerInt = null;
+  let bgFront = bgA, bgKey = null, textFront = textA, lastTextKey = null, lastSnap = null, timerInt = null, playerKey = null;
 
   const scale = () => (root.clientWidth || DESIGN_W) / DESIGN_W;
 
@@ -129,9 +134,55 @@ export function createStage(root, { lite = false, interactive = false } = {}) {
 
   function updateTimer() {
     const t = lastSnap?.timer;
-    const show = t && t.showOnOutput && t.mode !== 'stopped' && !lite;
+    const full = t && t.fullscreen && t.mode !== 'stopped';
+    const show = t && t.showOnOutput && t.mode !== 'stopped' && !lite && !full;
     timerEl.style.display = show ? 'block' : 'none';
     if (show) timerEl.textContent = (t.label ? t.label + ' ' : '') + timerText(t);
+    countEl.classList.toggle('on', !!full);
+    if (full) { countEl.innerHTML = ''; if (t.label) el('div', 'lbl', countEl).textContent = t.label; el('div', 'num', countEl).textContent = timerText(t); }
+    const clk = lastSnap?.clockOnOutput && !lite;
+    clockEl.style.display = clk ? 'block' : 'none';
+    if (clk) clockEl.textContent = new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  // Pie: título y artista en la primera diapositiva, contador "2/5"
+  function updateFooter(snap) {
+    const f = snap.settings?.footer || {};
+    const it = snap.item;
+    const visible = it && snap.current && !snap.clearText && !snap.blackout && !snap.logo;
+    let left = '';
+    if (visible && f.titleOnFirst && snap.index === 0 && it.kind === 'song') {
+      left = it.title + (f.showAuthor && (it.subtitle || it.author) ? ' — ' + (it.subtitle || it.author) : '') + (f.showCopyright && it.copyright ? '  © ' + it.copyright : '');
+    }
+    footL.textContent = left;
+    footR.textContent = visible && f.counter && snap.total > 1 ? `${snap.index + 1}/${snap.total}` : '';
+    footer.style.fontSize = 26 * scale() + 'px';
+  }
+
+  // Reproductor de video a pantalla completa (sólo en la ventana de proyección)
+  function updatePlayer(snap) {
+    const p = snap.player || {};
+    const m = snap.playerMedia;
+    const isVideo = p.kind === 'video' && m && p.status !== 'stopped';
+    playerEl.classList.toggle('on', !!isVideo);
+    if (!isVideo) { if (playerKey) { playerEl.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); playerEl.innerHTML = ''; playerKey = null; } return; }
+    if (lite || !player) { // miniatura en las vistas previas
+      const k = 'thumb' + m.id;
+      if (playerKey !== k) { playerEl.innerHTML = ''; if (m.thumb) el('img', null, playerEl).src = thumbURL(m); el('span', 'pj-video-badge', playerEl).textContent = '▶ ' + (p.status === 'paused' ? 'en pausa' : 'reproduciendo'); playerKey = k; }
+      return;
+    }
+    let v = playerEl.querySelector('video');
+    const key = m.id + ':' + p.nonce;
+    if (!v || playerKey.split(':')[0] !== m.id) {
+      playerEl.innerHTML = ''; v = el('video', null, playerEl); v.src = mediaURL(m); v.playsInline = true; v.preload = 'auto';
+      let last = 0;
+      v.ontimeupdate = () => { if (Date.now() - last > 400) { last = Date.now(); onPlayer?.({ position: v.currentTime, duration: v.duration || 0, status: v.paused ? 'paused' : 'playing', mediaId: m.id }); } };
+      v.onended = () => onPlayer?.({ ended: true, nonce: lastSnap?.player?.nonce });
+    }
+    if (playerKey !== key) { if (p.seek != null) { try { v.currentTime = p.seek; } catch {} } playerKey = key; }
+    v.volume = p.volume ?? 1; v.muted = false;
+    if (p.status === 'playing' && v.paused) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+    if (p.status === 'paused' && !v.paused) v.pause();
   }
 
   function update(snap) {
@@ -166,9 +217,13 @@ export function createStage(root, { lite = false, interactive = false } = {}) {
       alertEl.style.fontSize = 44 * scale() + 'px';
     }
     clearInterval(timerInt);
-    if (snap.timer?.mode === 'running' && snap.timer.showOnOutput && !lite) timerInt = setInterval(updateTimer, 250);
+    if (!lite && ((snap.timer?.mode === 'running' && (snap.timer.showOnOutput || snap.timer.fullscreen)) || snap.clockOnOutput)) timerInt = setInterval(updateTimer, 250);
     timerEl.style.fontSize = 54 * scale() + 'px';
+    countEl.style.fontSize = 180 * scale() + 'px';
+    clockEl.style.fontSize = 40 * scale() + 'px';
     updateTimer();
+    updateFooter(snap);
+    updatePlayer(snap);
   }
 
   // Re-ajustar al cambiar el tamaño de la ventana

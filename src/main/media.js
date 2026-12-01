@@ -7,12 +7,16 @@ const { nativeImage } = require('electron');
 const { uid } = require('./store');
 
 const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
-const VIDEO_EXT = ['.mp4', '.webm', '.m4v', '.mov'];
+const VIDEO_EXT = ['.mp4', '.webm', '.m4v', '.mov', '.ogv'];
+const AUDIO_EXT = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac', '.opus'];
+// Formatos que existen en respaldos de Holyrics pero que el motor de video no reproduce
+const UNSUPPORTED_MEDIA_EXT = ['.avi', '.wmv', '.mkv', '.flv', '.mpg', '.mpeg', '.wma', '.tif', '.tiff', '.ppt', '.pptx', '.pdf'];
 
 function kindOf(file) {
   const ext = path.extname(file).toLowerCase();
   if (IMAGE_EXT.includes(ext)) return 'image';
   if (VIDEO_EXT.includes(ext)) return 'video';
+  if (AUDIO_EXT.includes(ext)) return 'audio';
   return null;
 }
 
@@ -37,6 +41,18 @@ class MediaLibrary {
     return this._register({ id, type, file, name: opts.name || path.basename(srcPath, ext), ...opts });
   }
 
+  // Copia desde un flujo (p. ej. un video dentro de un .hbac) sin cargarlo entero en memoria
+  async importStream(readable, filename, opts = {}) {
+    const type = kindOf(filename);
+    if (!type) throw new Error('Formato no soportado: ' + filename);
+    const id = uid('m-');
+    const ext = path.extname(filename).toLowerCase();
+    const file = `${safeName(path.basename(filename, ext))}-${id.slice(-6)}${ext}`;
+    const dest = path.join(this.store.mediaDir, file);
+    await require('stream/promises').pipeline(readable, fs.createWriteStream(dest));
+    return this._register({ id, type, file, name: opts.name || path.basename(filename, ext), ...opts });
+  }
+
   async importBuffer(buf, filename, opts = {}) {
     const type = kindOf(filename);
     if (!type) throw new Error('Formato no soportado: ' + filename);
@@ -48,7 +64,7 @@ class MediaLibrary {
   }
 
   async _register(item) {
-    const role = item.role || 'background'; // 'background' | 'logo'
+    const role = item.role || (item.type === 'audio' ? 'audio' : 'background'); // 'background' | 'logo' | 'audio'
     const rec = { source: 'local', ...item, role, createdAt: Date.now() };
     if (rec.type === 'image') rec.thumb = this._imageThumb(rec);
     else if (rec.type === 'video') rec.thumb = await this._videoThumb(rec); // puede quedar null: el renderer la genera
@@ -97,4 +113,4 @@ class MediaLibrary {
   }
 }
 
-module.exports = { MediaLibrary, kindOf, IMAGE_EXT, VIDEO_EXT, safeName };
+module.exports = { MediaLibrary, kindOf, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT, UNSUPPORTED_MEDIA_EXT, safeName };

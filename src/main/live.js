@@ -18,9 +18,14 @@ class Live {
       bgOverrideId: null,  // fondo elegido manualmente (sobrescribe tema)
       alert: null,         // { text, style:'bar'|'ticker', target:'all'|'stage', until }
       stageMessage: '',    // mensaje sólo para el monitor de escenario
-      timer: { mode: 'stopped', duration: 300, endAt: 0, remaining: 300, showOnOutput: false, label: '' },
-      announce: null
+      timer: { mode: 'stopped', duration: 300, endAt: 0, remaining: 300, showOnOutput: false, fullscreen: false, label: '' },
+      clockOnOutput: false,  // reloj en la esquina de la proyección
+      attention: 0,          // "llamar la atención" en el escenario (marca de tiempo)
+      auto: { running: false, seconds: 8, loop: true }, // presentación automática
+      // Reproductor de audio/video (el video se ve en la proyección; el audio suena en el control)
+      player: { mediaId: null, kind: null, title: '', status: 'stopped', loop: false, volume: 1, seek: null, nonce: 0 }
     };
+    this._autoTimer = null;
   }
 
   subscribe(fn) { this.subs.add(fn); fn(this.snapshot()); return () => this.subs.delete(fn); }
@@ -42,8 +47,11 @@ class Live {
         stageShowBackground: this.store.settings.stageShowBackground,
         videoMuted: this.store.settings.videoMuted,
         videoVolume: this.store.settings.videoVolume,
-        showReference: this.store.settings.bible.showReference
+        showReference: this.store.settings.bible.showReference,
+        stage: this.store.settings.stage,
+        footer: this.store.settings.footer
       },
+      playerMedia: s.player.mediaId ? this.store.get('media', s.player.mediaId) : null,
       now: Date.now()
     };
   }
@@ -82,7 +90,11 @@ class Live {
     this.state.clearText = false;
     this.emit();
   }
-  next() { this.go(this.state.index + 1); }
+  next() {
+    const s = this.state;
+    if (s.item && s.index >= s.item.slides.length - 1 && s.auto.running && s.auto.loop) return this.go(0);
+    this.go(s.index + 1);
+  }
   prev() { this.go(this.state.index - 1); }
   toggle(key, value) {
     this.state[key] = typeof value === 'boolean' ? value : !this.state[key];
@@ -91,6 +103,7 @@ class Live {
     this.emit();
   }
   clearAll() {
+    this.autoStop(false);
     this.state.item = null; this.state.index = 0; this.state.clearText = false;
     this.state.blackout = false; this.state.logo = false; this.state.bgOverrideId = null; this.state.alert = null;
     this.emit();
@@ -111,7 +124,42 @@ class Live {
       t.endAt = d.getTime(); t.duration = Math.round((t.endAt - Date.now()) / 1000); t.remaining = t.duration; t.mode = 'running';
     }
     if ('showOnOutput' in cmd) t.showOnOutput = !!cmd.showOnOutput;
+    if ('fullscreen' in cmd) t.fullscreen = !!cmd.fullscreen;
     if ('label' in cmd && cmd.op !== 'set') t.label = cmd.label;
+    this.emit();
+  }
+
+  // ---- Presentación automática: avanza sola cada N segundos ----
+  auto(cmd = {}) {
+    const a = this.state.auto;
+    if ('seconds' in cmd) a.seconds = Math.max(1, Math.min(600, Number(cmd.seconds) || 8));
+    if ('loop' in cmd) a.loop = !!cmd.loop;
+    if (cmd.op === 'start' || (cmd.op === 'toggle' && !a.running)) a.running = !!this.state.item;
+    else if (cmd.op === 'stop' || cmd.op === 'toggle') a.running = false;
+    clearInterval(this._autoTimer);
+    if (a.running) this._autoTimer = setInterval(() => {
+      const s = this.state;
+      if (!s.item) return this.autoStop();
+      if (s.index >= s.item.slides.length - 1 && !s.auto.loop) return this.autoStop();
+      this.next();
+    }, a.seconds * 1000);
+    this.emit();
+  }
+  autoStop(emit = true) { clearInterval(this._autoTimer); this.state.auto.running = false; if (emit) this.emit(); }
+
+  callAttention() { this.state.attention = Date.now(); this.emit(); }
+
+  // ---- Reproductor ----
+  player(cmd, media) {
+    const p = this.state.player;
+    if (cmd.op === 'play' && media) Object.assign(p, { mediaId: media.id, kind: media.type, title: media.name, status: 'playing', seek: 0, nonce: p.nonce + 1, loop: !!cmd.loop });
+    else if (cmd.op === 'pause') p.status = 'paused';
+    else if (cmd.op === 'resume' && p.mediaId) p.status = 'playing';
+    else if (cmd.op === 'toggle' && p.mediaId) p.status = p.status === 'playing' ? 'paused' : 'playing';
+    else if (cmd.op === 'stop' || cmd.op === 'ended') Object.assign(p, { status: 'stopped', mediaId: cmd.op === 'ended' && p.loop ? p.mediaId : null, kind: null, title: '' });
+    if ('seek' in cmd) { p.seek = Number(cmd.seek) || 0; p.nonce++; }
+    if ('volume' in cmd) p.volume = Math.max(0, Math.min(1, Number(cmd.volume)));
+    if ('loop' in cmd && cmd.op !== 'play') p.loop = !!cmd.loop;
     this.emit();
   }
 

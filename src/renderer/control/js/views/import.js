@@ -1,9 +1,9 @@
 // Vista "Importar / Migrar": asistente de 4 pasos para traer el respaldo de Holyrics
 // con reporte previo (nada se importa en silencio).
-import { S, call, h, icon, btn, toast, reloadData } from '../core.js';
+import { S, call, h, icon, btn, toast, reloadData, api } from '../core.js';
 
 export async function render(root) {
-  const st = { step: 1, paths: [], summary: null, report: null, mode: 'skip', importMedia: true, importPlaylists: true, busy: false };
+  const st = { step: 1, paths: [], summary: null, report: null, mode: 'skip', importMedia: true, importPlaylists: true, importBibles: true, busy: false, progress: '' };
   const stepsEl = h('div.steps');
   const main = h('div.panel-body');
 
@@ -29,7 +29,8 @@ export async function render(root) {
   async function commit() {
     st.busy = true; st.step = 3; renderAll();
     try {
-      st.report = await call('holyrics.commit', { mode: st.mode, importMedia: st.importMedia, importPlaylists: st.importPlaylists });
+      const off = api.on('import:progress', p => { st.progress = `Copiando medios ${p.done} de ${p.total}…`; const el = document.getElementById('imp-prog'); if (el) el.textContent = st.progress; });
+      try { st.report = await call('holyrics.commit', { mode: st.mode, importMedia: st.importMedia, importPlaylists: st.importPlaylists, importBibles: st.importBibles }); } finally { off(); }
       st.step = 4; await reloadData('all');
     } catch (e) { toast('Error al importar: ' + e.message, 'error'); st.step = 2; }
     st.busy = false; renderAll();
@@ -42,13 +43,13 @@ export async function render(root) {
     if (st.step === 1) {
       main.append(
         h('h3', 'Traé tu biblioteca de Holyrics'),
-        h('p.muted', 'Podés elegir el respaldo completo (.zip), una carpeta extraída, o archivos exportados desde Holyrics: "Holyrics File JSON" (Canciones → Exportar), listas de canciones .mufl, listas de reproducción .hpls o canciones en .txt. También se importan las imágenes y videos que vengan en el respaldo.'),
+        h('p.muted', 'Elegí el respaldo completo de Holyrics (.hbac), un .zip, una carpeta extraída o archivos exportados ("Holyrics File JSON", .mufl, .hpls, .txt, OpenLyrics .xml). Altarycs reconoce cada archivo por su contenido: canciones (con secciones, orden, tono, BPM y traducciones), listas, Biblias (MyBible, Zefania, OpenSong, JSON) e imágenes, videos y audios.'),
         h('div.row.wrap', { style: { margin: '16px 0' } },
           btn('Elegir archivos de respaldo…', { icon: 'upload', kind: 'primary', onClick: () => pick('file') }),
           btn('Elegir carpeta extraída…', { icon: 'folder', onClick: () => pick('folder') })),
         h('div.card', h('h3', icon('database', 16), '¿Dónde encuentro mis datos de Holyrics?'),
           h('ul.small', { style: { lineHeight: 1.7, paddingLeft: '18px', margin: 0 } },
-            h('li', 'En Holyrics: menú Archivo → Respaldo / Backup → Crear respaldo (genera un .zip).'),
+            h('li', 'En Holyrics: Herramientas → Copia de seguridad → Archivo → Guardar. Se crea un archivo .hbac con letras, Biblias, temas y medios.'),
             h('li', 'O en Canciones → Exportar → "Holyrics File JSON" (el formato más completo para letras).'),
             h('li', 'La carpeta de datos suele estar donde instalaste Holyrics, dentro de "files".'),
             h('li', 'Antes de importar, Altarycs te muestra un reporte con todo lo que encontró.'))));
@@ -60,13 +61,15 @@ export async function render(root) {
       modeSel.value = st.mode;
       main.append(
         h('h3', 'Reporte previo de migración'),
-        h('p.small.muted', st.paths.map(p => p.split(/[\\/]/).pop()).join(', ')),
+        h('p.small.muted', (s.containers?.length ? s.containers : st.paths.map(p => p.split(/[\\/]/).pop())).join(', ')),
         h('div.grid2',
           h('div.card', row('Archivos revisados', s.files, 'folder'), row('Canciones detectadas', s.songs, 'music'), row('Ya existen en Altarycs', s.duplicates, 'copy'),
-            row('Listas de reproducción', s.playlists, 'list'), row('Imágenes', s.mediaImages, 'image'), row('Videos', s.mediaVideos, 'play')),
+            row('Listas de reproducción', s.playlists, 'list'), row('Biblias', s.bibles.length ? s.bibles.map(b => `${b.name} (${b.books} libros)`).join(', ') : 0, 'book'),
+            row('Imágenes', s.mediaImages, 'image'), row('Videos', s.mediaVideos, 'play'), row('Audios', s.mediaAudios, 'music')),
           h('div.card',
             h('label.field', h('span', 'Si una canción ya existe'), modeSel),
-            h('label.check', h('input', { type: 'checkbox', checked: st.importMedia, onchange: e => st.importMedia = e.target.checked }), 'Importar imágenes y videos como fondos'),
+            h('label.check', h('input', { type: 'checkbox', checked: st.importMedia, onchange: e => st.importMedia = e.target.checked }), 'Importar imágenes, videos y audios'),
+            h('label.check', h('input', { type: 'checkbox', checked: st.importBibles, onchange: e => st.importBibles = e.target.checked }), 'Importar Biblias encontradas'),
             h('label.check', h('input', { type: 'checkbox', checked: st.importPlaylists, onchange: e => st.importPlaylists = e.target.checked }), 'Importar listas de reproducción'),
             h('p.hint', 'Se creará un respaldo automático de Altarycs antes de modificar algo.'))),
         s.sample.length ? h('div.card', { style: { marginTop: '12px' } }, h('h3', 'Muestra'), h('div.list', s.sample.map(x => h('div.li', icon('music', 14), h('div.t', h('b', x.title), h('small', `${x.artist || '—'} · ${x.sections} secciones`)))))) : null,
@@ -76,9 +79,10 @@ export async function render(root) {
           h('p.hint', 'Los archivos no reconocidos (configuraciones internas, bases de datos propias de Holyrics, etc.) no se importan, pero no se pierde nada: tu respaldo original queda intacto.')) : null,
         h('div.row', { style: { marginTop: '14px' } },
           btn('Volver', { icon: 'left', onClick: () => { st.step = 1; renderAll(); } }),
-          btn(`Importar ${s.songs} canciones${st.importMedia && s.media ? ` y ${s.media} medios` : ''}`, { icon: 'import', kind: 'primary', disabled: !s.songs && !s.media && !s.playlists, onClick: async () => { await call('backup.create', { label: 'antes-de-importar' }); commit(); } })));
+          btn('Guardar diagnóstico…', { icon: 'download', title: 'Lista de todo lo que hay dentro del respaldo (útil si algo no se reconoce)', onClick: async () => { const f = await call('holyrics.diagnostic'); if (f) toast('Diagnóstico guardado: ' + f, 'ok'); } }),
+          btn(`Importar ${s.songs} canciones${st.importMedia && s.media ? ` y ${s.media} medios` : ''}`, { icon: 'import', kind: 'primary', disabled: !s.songs && !s.media && !s.playlists && !s.bibles.length, onClick: async () => { await call('backup.create', { label: 'antes-de-importar' }); commit(); } })));
     } else if (st.step === 3) {
-      main.append(h('div.row', h('div.spinner'), h('span', 'Importando… no cierres el programa.')));
+      main.append(h('div.row', h('div.spinner'), h('span', 'Importando… no cierres el programa.'), h('span.small.muted#imp-prog', st.progress)));
     } else {
       const r = st.report;
       const errors = r.mediaFailed;
@@ -87,7 +91,7 @@ export async function render(root) {
         h('div.grid2', { style: { marginTop: '12px' } },
           h('div.card', h('h3', 'Reporte de migración'),
             row('Canciones importadas', r.songsImported, 'music'), row('Canciones omitidas (ya existían)', r.songsSkipped, 'copy'), row('Canciones reemplazadas', r.songsReplaced, 'edit'),
-            row('Listas del servicio', r.playlistsImported, 'list'), row('Fondos / medios', r.mediaImported, 'image'),
+            row('Listas del servicio', r.playlistsImported, 'list'), row('Biblias', r.biblesImported, 'book'), row('Fondos, videos y audios', r.mediaImported, 'image'),
             r.missingInPlaylists ? row('Elementos de listas sin canción', r.missingInPlaylists, 'x') : null),
           h('div.card', h('h3', 'Resultado'),
             h('div.col', h('span.pill.ok', '✓ Datos listos para usar'), errors ? h('span.pill.warn', `${errors} medio(s) no se pudieron copiar`) : h('span.pill.ok', '✓ Sin errores'),

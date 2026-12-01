@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const COLLECTIONS = ['songs', 'playlists', 'themes', 'media', 'presentations', 'history'];
+const COLLECTIONS = ['songs', 'playlists', 'themes', 'media', 'presentations', 'history', 'members', 'services', 'events'];
 
 const DEFAULT_SETTINGS = {
   appearance: 'dark',              // 'system' | 'dark' | 'light' (oscuro por defecto: mejor en auditorios con poca luz)
@@ -19,6 +19,15 @@ const DEFAULT_SETTINGS = {
   defaultThemeId: 'theme-default',
   logoId: null,
   stageShowBackground: false,      // ahorra GPU en PCs modestas
+  // Monitor de escenario (retorno)
+  stage: { uppercase: false, scale: 1, showNext: true, showClock: true, showCounter: true, showChords: true, showNotes: true, showSongInfo: true, light: false },
+  // Pie de la proyección
+  footer: { titleOnFirst: true, showAuthor: true, showCopyright: false, counter: false },
+  favorites: [],                   // [{ type, refId|ref|text, title }]
+  roles: ['Dirección de alabanza', 'Voz', 'Coros', 'Guitarra', 'Bajo', 'Batería', 'Teclado', 'Proyección', 'Sonido', 'Predicación', 'Ujier', 'Niños'],
+  alertTemplates: ['Auto mal estacionado, placas {placas}', 'Padres de {niño}, favor pasar a Escuela Dominical', 'Se solicita la presencia de {persona}', 'Favor silenciar sus teléfonos', 'Se necesita un médico en el salón principal'],
+  stream: { themeId: 'theme-lower', background: '#00b140' }, // salida para transmisión (OBS)
+  exportFormat: 'png', exportSize: '1920x1080',
   videoMuted: true,
   videoVolume: 0.6,
   bible: { primary: 'rv1909', secondary: null, versesPerSlide: 1, showReference: true },

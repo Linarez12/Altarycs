@@ -23,3 +23,11 @@
 .pj-alert.ticker span { display: inline-block; padding-left: 100%; animation: pj-ticker 14s linear infinite; }
 @keyframes pj-ticker { to { transform: translateX(-100%); } }
 .pj-timer { z-index: 11; inset: 3% 3% auto auto; display: none; font: 700 54px "Segoe UI", sans-serif; color: #fff; background: rgba(0,0,0,.55); padding: .1em .45em; border-radius: .25em; font-variant-numeric: tabular-nums; }
+.pj-player { position: absolute; inset: 0; z-index: 7; background: #000; display: none; }
+.pj-player.on { display: block; }
+.pj-player video, .pj-player img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pj-footer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; justify-content: space-between; padding: .5em 1.2em; color: rgba(255,255,255,.85); font: 600 26px "Segoe UI", Arial, sans-serif; text-shadow: 0 1px 4px #000; pointer-events: none; }
+.pj-count { position: absolute; inset: 0; z-index: 8; display: none; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,.9); color: #fff; font: 800 180px "Segoe UI", Arial, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 4px 24px rgba(0,0,0,.6); }
+.pj-count.on { display: flex; }
+.pj-count .lbl { font-size: .22em; font-weight: 600; opacity: .9; margin-bottom: .1em; }
+.pj-clock { position: absolute; z-index: 11; top: 3%; left: 3%; display: none; color: #fff; font: 700 40px "Segoe UI", sans-serif; background: rgba(0,0,0,.45); padding: .1em .4em; border-radius: .2em; font-variant-numeric: tabular-nums; }

@@ -178,6 +178,16 @@ class Bibles {
     return { id, name: out.name, abbr: out.abbr, books: count };
   }
 
+  // Guarda una Biblia ya interpretada (p. ej. la que viene dentro de un respaldo .hbac)
+  importParsed(books, meta = {}) {
+    const count = books.filter(b => b && b.length).length;
+    if (!count) throw new Error('Biblia vacía');
+    const name = meta.name || 'Biblia importada';
+    const id = (meta.abbr || name).toLowerCase().replace(/[^a-z0-9]+/g, '') + '-' + Date.now().toString(36).slice(-4);
+    fs.writeFileSync(path.join(this.store.biblesDir, id + '.json'), serializeBible({ id, name, abbr: meta.abbr || name.slice(0, 8).toUpperCase(), lang: meta.lang || 'es', books: normalizeBooks(books) }));
+    return { id, name, books: count };
+  }
+
   remove(id) {
     const meta = this.list().find(b => b.id === id);
     if (!meta || meta.bundled) return false;
@@ -263,4 +273,4 @@ function parseOpenSong(xml) {
   return books;
 }
 
-module.exports = { Bibles, parseReference, bookIndex, BOOKS, serializeBible, parseJsonBible, normalizeBooks };
+module.exports = { Bibles, parseReference, bookIndex, BOOKS, serializeBible, parseJsonBible, normalizeBooks, parseZefaniaPublic: parseZefania, parseOpenSongPublic: parseOpenSong };

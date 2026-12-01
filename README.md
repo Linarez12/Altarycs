@@ -19,15 +19,40 @@ Pensado para **PCs modestas con 8 GB de RAM** y gráficos integrados.
 | **Biblia** | Búsqueda por referencia (`Juan 3:16-18`, `sal 23`, `1 co 13`) o por palabras; selector de libro/capítulo; rangos; **dos versiones a la vez**; importar JSON, Zefania XML y OpenSong XML. Incluye **Reina-Valera 1909** y **KJV** (dominio público) |
 | **Fondos y medios** | PNG, JPG, JPEG, WEBP, GIF y MP4 (bucle, volumen/silencio); arrastrar y soltar; colores y degradados; logos con botón rápido; galerías web integradas (Pexels, Pixabay, Unsplash… editables) |
 | **IA Asistente** | Describís el fondo → la IA mejora la descripción → FLUX genera 4 propuestas → elegís → recortás a 16:9 y ajustás brillo/contraste/oscurecer → se guarda y se aplica en vivo |
-| **Importar Holyrics** | Respaldo `.zip`, carpeta extraída, "Holyrics File JSON", `.mufl`, `.hpls`, `.txt`, imágenes y videos. **Reporte previo** y **reporte final** (nada se pierde en silencio) |
+| **Importar Holyrics** | Respaldo completo **`.hbac`** (Herramientas → Copia de seguridad → Archivo → Guardar), `.zip`, carpeta extraída, "Holyrics File JSON", `.mufl`, `.hpls`, `.txt`, OpenLyrics. Reconoce cada archivo por su contenido (ZIP, GZIP, TAR, SQLite, Java, JSON, XML): canciones con secciones, orden, tono, BPM, compás y traducciones; listas; Biblias (MyBible, Zefania, OpenSong); imágenes, videos y audios. **Reporte previo**, **reporte final** y **diagnóstico** exportable |
 | **Temas** | Fuente, grosor, tamaño con autoajuste, contorno, sombra, alineación, margen, mayúsculas, franja para transmisión, oscurecer fondo |
 | **En vivo** | Avisos rápidos (barra o marquesina), temporizador / cuenta regresiva / reloj, pantalla negra, sin texto, logo, mensaje al escenario, presentaciones de anuncios, texto rápido |
 | **Control remoto Wi-Fi** | Desde el celular/tablet (misma red): siguiente/anterior, negro, logo, avisos, elegir de la lista. Con PIN |
 | **Respaldos** | Guardado automático al instante (escritura atómica), respaldo diario automático, respaldo con un clic, exportar a USB, restaurar |
 
+## Funciones al estilo Holyrics (versión 1.1)
+
+| Holyrics | En Altarycs |
+|---|---|
+| Reproductor de audio y video sin arrastrar ventanas | Pestaña **Audios y videos** + barra de reproducción en Inicio: play/pausa, detener, barra de avance, **tiempo restante**, volumen, repetir. El video se ve a pantalla completa en la proyección con sonido; el audio suena en la PC |
+| Presentación automática | Botón **Auto** (o tecla `M`): avanza cada N segundos, con o sin repetición. En Biblia: **Automático** para lectura continua |
+| Barra de favoritos | ★ en canciones, presentaciones, versículos y elementos de la lista → barra de acceso rápido en Inicio |
+| Monitor de escenario con su propia configuración | Acordes (`Hay li[D]bertad`), comentarios para músicos (`// sólo piano`), notas de la canción, tono y BPM, siguiente diapositiva, contador, reloj, mayúsculas, tamaño, fondo claro, **¡Llamar la atención!** |
+| Letras en varios idiomas | Debajo de una línea `==` va la traducción: se proyecta debajo de la letra |
+| Duplicar y reordenar estrofas sin editar la letra | Editor de **arreglo**: clic para agregar secciones, arrastrar para mover |
+| Edición en tiempo real | Botón ✎ en "En vivo": corrige la diapositiva que está al aire y se guarda en la canción |
+| Cuenta regresiva y reloj | Cuenta regresiva **a pantalla completa** (antes del culto), en la esquina o sólo en el escenario; reloj en la proyección |
+| Mensajes personalizados / alertas | Plantillas con campos (`Auto mal estacionado, placas {placas}`), barra, marquesina o pantalla completa |
+| Pie de diapositiva | Título y artista en la primera diapositiva, copyright/CCLI y contador `2/5` |
+| Guardar presentación | **Guardar como imágenes** PNG/JPG en 720p, 1080p o 4K |
+| Importar desde PowerPoint | Presentaciones → **PowerPoint**: texto de cada diapositiva + imagen de fondo |
+| Cultos, eventos, miembros y escala | **Equipo y agenda**: miembros con funciones, cultos fijos (las fechas se calculan solas), eventos, escala por fecha y lista del servicio de cada culto |
+| Reportes | **Reportes**: canciones más proyectadas (por período, día de la semana y grupo), canciones programadas, escala de miembros; exportar CSV |
+| Títulos en la lista | Separadores ("Alabanza", "Ofrenda", "Palabra") dentro de la lista del servicio |
+| Transmisión en vivo | Ventana **Transmisión**: letra en tercio inferior sobre croma para OBS |
+| Control desde el celular | Además: Auto, reproducir/pausar, ¡Atención! y reloj |
+| Sorteo | Herramientas → **Sorteo** y mostrar al ganador en pantalla |
+
+<p align="center"><img src="docs/capturas/21-escenario-acordes.png" width="48%"> <img src="docs/capturas/22-proyeccion-pie-traduccion.png" width="48%"></p>
+
 ## Atajos de teclado
 
-`→` / `Espacio` siguiente · `←` anterior · `1`–`9` ir a diapositiva · `B` negro · `L` logo · `C` sin texto · `A` aviso · `T` temporizador · `Esc` limpiar · `Enter` enviar vista previa · `F5` abrir proyección · `Ctrl+F` buscar
+`→` / `Espacio` siguiente · `←` anterior · `1`–`9` ir a diapositiva · `B` negro · `L` logo · `C` sin texto · `A` aviso · `T` temporizador · `M` presentación automática · `P` reproducir/pausar · `Esc` limpiar · `Enter` enviar vista previa · `F5` abrir proyección · `Ctrl+F` buscar
 
 ## Instalar (Windows)
 

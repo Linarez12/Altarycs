@@ -71,7 +71,7 @@ export async function render(root) {
   }
 
   root.appendChild(h('div.page.two',
-    h('section.panel', h('div.panel-head', h('h2', icon('slides', 17), 'Presentaciones'), h('div.grow'), btn('Nueva', { icon: 'plus', kind: 'primary sm', onClick: () => open('new') })), h('div.panel-body', listEl)),
+    h('section.panel', h('div.panel-head', h('h2', icon('slides', 17), 'Presentaciones'), h('div.grow'), btn('Nueva', { icon: 'plus', kind: 'primary sm', onClick: () => open('new') }), btn('PowerPoint', { icon: 'upload', kind: 'sm', title: 'Importar un .pptx (texto e imágenes)', onClick: async () => { try { const p = await call('presentations.importPptx'); if (p) { await reloadData('presentations'); open(p.id); toast(`Importada: ${p.title} (${p.slides.length} diapositivas)`, 'ok'); } } catch (e) { toast(e.message, 'error'); } } })), h('div.panel-body', listEl)),
     editor));
   if (S.presentationId === 'new') { S.presentationId = null; open('new'); } else renderEditor();
   renderList();

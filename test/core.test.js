@@ -98,3 +98,43 @@ test('IA: sin token avisa qué falta', async () => {
   const ai = new AIService({ getSettings: () => ({ ai: { provider: 'cloudflare', accountId: 'a' } }), getToken: () => '', fetchImpl: async () => { throw new Error('no debería llamar'); } });
   await assert.rejects(ai.enhance('x'), /API Token/);
 });
+
+test('Holyrics .hbac (ZIP): SQLite con JSON, SQLite por columnas, Biblia MyBible, .mufl, medios y formatos no compatibles', async () => {
+  const imp = new HolyricsImporter();
+  const s = await imp.analyze([path.join(__dirname, 'fixtures', 'respaldo-completo.hbac')]);
+  assert.strictEqual(s.songs, 5);
+  assert.strictEqual(s.bibles.length, 1);
+  assert.strictEqual(s.mediaVideos + s.mediaImages + s.mediaAudios, 3);
+  assert.ok(s.warnings.some(w => /viejo\.avi/.test(w)));
+  const g = imp.result.songs.find(x => /fidelidad/.test(x.title));
+  assert.deepStrictEqual(g.order, ['Verso 1', 'Coro', 'Verso 2', 'Coro']);
+  assert.strictEqual(g.sections[1].translation, 'Great is thy faithfulness');
+  assert.strictEqual(g.bpm, 72); assert.strictEqual(g.timeSig, '4/4'); assert.strictEqual(g.group, 'Himnos');
+  assert.match(imp.result.bibles[0].books[42][0][0], /Texto 500 1:1/); // 500 = Juan en MyBible
+  assert.match(imp.diagnostic(), /data\.db/);
+});
+
+test('Holyrics .hbac (GZIP + TAR)', async () => {
+  const imp = new HolyricsImporter();
+  const s = await imp.analyze([path.join(__dirname, 'fixtures', 'respaldo-gz.hbac')]);
+  assert.strictEqual(s.songs, 2);
+  assert.strictEqual(s.mediaImages, 1);
+});
+
+test('Acordes, comentarios y traducción: el público ve texto limpio, el escenario ve todo', () => {
+  const { songSlides } = require('../src/main/songs');
+  const sec = parseLyrics('[Coro]\nHay li[D]bertad\n// repetir\n==\nThere is freedom');
+  const [sl] = songSlides({ sections: sec });
+  assert.strictEqual(sl.text, 'Hay libertad');
+  assert.strictEqual(sl.stageText, 'Hay li[D]bertad');
+  assert.strictEqual(sl.notes, 'repetir');
+  assert.strictEqual(sl.sub, 'There is freedom');
+});
+
+test('Importar PowerPoint (.pptx)', async () => {
+  const { importPptx } = require('../src/main/importers/pptx');
+  const p = await importPptx(path.join(__dirname, 'fixtures', 'anuncios.pptx'), null);
+  assert.strictEqual(p.slides.length, 2);
+  assert.strictEqual(p.slides[0].title, 'Bienvenidos');
+  assert.match(p.slides[1].body, /Miércoles/);
+});

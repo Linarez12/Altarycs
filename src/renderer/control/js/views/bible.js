@@ -1,7 +1,7 @@
 // Vista "Biblia": búsqueda por referencia o palabra, selector de libro/capítulo, selección
 // de rangos (clic y Shift+clic), dos versiones simultáneas e importación de versiones.
 import { S, call, h, icon, btn, toast, modal, confirmDialog } from '../core.js';
-import { addToPlaylist, sendLive, setPreview, snapFor } from './home.js';
+import { addToPlaylist, sendLive, setPreview, snapFor, toggleFavorite } from './home.js';
 import { createStage } from 'app://ui/shared/render.js';
 
 export async function render(root) {
@@ -132,7 +132,9 @@ export async function render(root) {
       h('div.row', { style: { padding: '10px 12px', borderTop: '1px solid var(--border)' } },
         btn('Proyectar', { icon: 'send', kind: 'go', onClick: project }),
         btn('Vista previa', { icon: 'eye', onClick: () => st.selected.size && setPreview(spec()) }),
-        btn('Agregar a la lista', { icon: 'plus', onClick: toList }))),
+        btn('Agregar a la lista', { icon: 'plus', onClick: toList }),
+        btn('Favorito', { icon: 'star', title: 'Guardar en la barra de favoritos', onClick: async () => { if (!st.selected.size) return toast('Seleccioná al menos un versículo', 'info'); const s = spec(); const item = await call('item.build', s); toggleFavorite({ type: 'bible', ref: s, title: item.title }); } }),
+        btn('Automático', { icon: 'repeat', title: 'Proyectar y avanzar solo cada 10 s (lectura continua)', onClick: () => { if (!st.selected.size) return toast('Seleccioná los versículos', 'info'); call('live.cmd', { action: 'show', spec: spec(), auto: { seconds: 10, loop: false } }); } }))),
     h('section.panel', h('div.panel-head', h('h2', icon('settings', 16), 'Versiones y vista')),
       h('div.panel-body',
         stageEl,

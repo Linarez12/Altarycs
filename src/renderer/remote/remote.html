@@ -39,6 +39,10 @@
     <button id="b-logo" onclick="cmd({action:'logo'})">Logo</button>
     <button id="b-clear" onclick="cmd({action:'clearText'})">Sin texto</button>
     <button onclick="cmd({action:'clearAll'})">Limpiar</button>
+    <button id="b-auto" onclick="cmd({action:'auto',op:'toggle'})">Auto</button>
+    <button id="b-play" onclick="cmd({action:'player',op:'toggle'})" disabled>Audio/Video</button>
+    <button onclick="cmd({action:'attention'})">¡Atención!</button>
+    <button onclick="cmd({action:'clock'})">Reloj</button>
   </div>
   <div class="row"><input id="alert" placeholder="Aviso rápido en pantalla…"><button onclick="sendAlert()">Avisar</button></div>
   <h3>Diapositivas</h3><div class="list" id="slides"></div>
@@ -58,7 +62,7 @@
     state = s;
     $('title').textContent = s.title || 'Nada en vivo';
     $('pos').textContent = s.total ? `Diapositiva ${s.index + 1} de ${s.total}` : 'Elegí algo de la lista';
-    $('b-black').classList.toggle('on', s.blackout); $('b-logo').classList.toggle('on', s.logo); $('b-clear').classList.toggle('on', s.clearText);
+    $('b-black').classList.toggle('on', s.blackout); $('b-auto').classList.toggle('on', !!s.auto); $('b-play').disabled = !s.player; $('b-play').textContent = s.player ? (s.player.status === 'playing' ? '❚❚ ' : '▶ ') + s.player.title.slice(0, 14) : 'Audio/Video'; $('b-logo').classList.toggle('on', s.logo); $('b-clear').classList.toggle('on', s.clearText);
     const box = $('slides'); box.innerHTML = '';
     s.slides.forEach((sl, i) => { const b = document.createElement('button'); b.className = 'item' + (i === s.index ? ' cur' : ''); b.innerHTML = '<small></small>'; b.querySelector('small').textContent = sl.label || ''; b.append(sl.text); b.onclick = () => cmd({ action: 'go', index: i }); box.appendChild(b); });
     box.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
