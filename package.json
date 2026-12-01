@@ -1,7 +1,7 @@
 {
   "name": "altarycs",
   "productName": "Altarycs",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Altarycs — Proyección y Letras en Vivo. Programa de proyección para iglesias y eventos: canciones, Biblia, fondos, IA (Cloudflare Workers AI), importador de Holyrics y control remoto por Wi-Fi. Optimizado para PCs de 8 GB de RAM.",
   "main": "src/main/main.js",
   "author": "Altarycs",
@@ -19,19 +19,48 @@
   },
   "devDependencies": {
     "electron": "^45.5.0",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "pe-library": "^2.0.3",
+    "resedit": "^2.0.3"
   },
   "build": {
     "appId": "org.altarycs.app",
     "productName": "Altarycs",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["src/**/*", "resources/**/*", "package.json", "!**/*.map"],
-    "asarUnpack": ["resources/bibles/**"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "resources/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asarUnpack": [
+      "resources/bibles/**"
+    ],
     "compression": "maximum",
-    "electronLanguages": ["es", "es-419", "en-US"],
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en-US"
+    ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
-      "icon": "build/icon.png"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -39,9 +68,21 @@
       "createDesktopShortcut": true,
       "shortcutName": "Altarycs",
       "language": "3082",
-      "artifactName": "Altarycs-Setup-${version}.${ext}"
+      "artifactName": "Altarycs-Setup-${version}.${ext}",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     },
-    "portable": { "artifactName": "Altarycs-Portable-${version}.${ext}" },
-    "linux": { "target": ["AppImage"], "category": "Video", "icon": "build/icon.png" }
+    "portable": {
+      "artifactName": "Altarycs-Portable-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Video",
+      "icon": "build/icon.png"
+    },
+    "afterPack": "scripts/after-pack.cjs"
   }
 }

@@ -96,7 +96,7 @@ function bgColor() { return nativeTheme.shouldUseDarkColors ? '#0f141c' : '#f4f6
 function createControl() {
   win.control = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 680, show: false, title: 'Altarycs',
-    backgroundColor: bgColor(), icon: path.join(ROOT, 'build', 'icon.png'),
+    backgroundColor: bgColor(), icon: path.join(RENDERER, 'assets', 'icon.png'),
     webPreferences: commonPrefs()
   });
   win.control.removeMenu();
