@@ -1,0 +1,10 @@
+# Worker opcional que guarda el acceso a Workers AI DENTRO de Cloudflare.
+# El programa de escritorio sólo conoce la URL del Worker y una clave de app (APP_KEY).
+name = "proyecta-ia"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[ai]
+binding = "AI"
+
+# Definí la clave de la app con:  npx wrangler secret put APP_KEY

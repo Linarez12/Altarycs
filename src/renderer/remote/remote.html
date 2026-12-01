@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#0d1219">
+<title>Proyecta — Control remoto</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font: 15px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; background: #0d1219; color: #e7ecf3; }
+  header { position: sticky; top: 0; background: #141b26; padding: 12px 14px; border-bottom: 1px solid #253042; z-index: 2; }
+  header b { font-size: 16px; } header small { display: block; color: #8b97aa; }
+  .bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 10px; }
+  button { border: 1px solid #2f3b50; background: #1a2230; color: #e7ecf3; border-radius: 12px; padding: 14px 6px; font: 600 14px system-ui, sans-serif; }
+  button.on { background: #e5484d; border-color: #e5484d; color: #fff; }
+  button.big { font-size: 22px; padding: 20px; }
+  .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 10px 10px; }
+  .nav button { background: #2f80ff; border-color: #2f80ff; color: #fff; }
+  h3 { margin: 14px 12px 6px; font-size: 13px; color: #8b97aa; text-transform: uppercase; letter-spacing: .08em; }
+  .list { padding: 0 10px 20px; display: flex; flex-direction: column; gap: 6px; }
+  .item { text-align: left; padding: 12px; white-space: pre-line; font-weight: 500; }
+  .item.cur { border-color: #22c55e; background: rgba(34,197,94,.15); }
+  .item small { display: block; color: #8b97aa; font-size: 12px; font-weight: 700; }
+  #login { padding: 30px 20px; text-align: center; } #login input { width: 100%; font-size: 26px; text-align: center; padding: 12px; border-radius: 12px; border: 1px solid #2f3b50; background: #1a2230; color: #fff; margin: 14px 0; letter-spacing: .4em; }
+  .timer { font-variant-numeric: tabular-nums; font-size: 20px; color: #38bdf8; float: right; }
+  .row { display: flex; gap: 8px; padding: 0 10px; } .row input { flex: 1; padding: 12px; border-radius: 12px; border: 1px solid #2f3b50; background: #1a2230; color: #fff; font-size: 15px; }
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h2>Proyecta</h2><p>Ingresá el PIN que aparece en Configuración → Control remoto.</p>
+  <input id="pin" inputmode="numeric" maxlength="6" autocomplete="off"><button class="big" style="width:100%" onclick="savePin()">Entrar</button>
+</div>
+<div id="app" hidden>
+  <header><span class="timer" id="timer"></span><b id="title">Proyecta</b><small id="pos">Conectando…</small></header>
+  <div class="nav"><button class="big" onclick="cmd({action:'prev'})">◀ Anterior</button><button class="big" onclick="cmd({action:'next'})">Siguiente ▶</button></div>
+  <div class="bar">
+    <button id="b-black" onclick="cmd({action:'black'})">Negro</button>
+    <button id="b-logo" onclick="cmd({action:'logo'})">Logo</button>
+    <button id="b-clear" onclick="cmd({action:'clearText'})">Sin texto</button>
+    <button onclick="cmd({action:'clearAll'})">Limpiar</button>
+  </div>
+  <div class="row"><input id="alert" placeholder="Aviso rápido en pantalla…"><button onclick="sendAlert()">Avisar</button></div>
+  <h3>Diapositivas</h3><div class="list" id="slides"></div>
+  <h3>Lista del servicio</h3><div class="list" id="playlist"></div>
+</div>
+<script>
+  let pin = localStorage.getItem('proyecta-pin') || '';
+  let state = null, es = null;
+  const $ = id => document.getElementById(id);
+  function savePin() { pin = $('pin').value.trim(); localStorage.setItem('proyecta-pin', pin); start(); }
+  async function cmd(c) { const r = await fetch('/api/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pin': pin }, body: JSON.stringify(c) }); if (r.status === 401) showLogin(); }
+  function sendAlert() { const t = $('alert').value.trim(); cmd({ action: 'alert', alert: t ? { text: t, seconds: 30 } : null }); $('alert').value = ''; }
+  function showLogin() { $('login').hidden = false; $('app').hidden = true; es && es.close(); }
+  function fmt(s) { s = Math.round(s); const neg = s < 0; s = Math.abs(s); return (neg ? '-' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  setInterval(() => { if (!state) return; const t = state.timer; $('timer').textContent = t.mode === 'running' ? fmt((t.endAt - Date.now()) / 1000) : t.mode === 'paused' ? fmt(t.remaining) : ''; }, 500);
+  function render(s) {
+    state = s;
+    $('title').textContent = s.title || 'Nada en vivo';
+    $('pos').textContent = s.total ? `Diapositiva ${s.index + 1} de ${s.total}` : 'Elegí algo de la lista';
+    $('b-black').classList.toggle('on', s.blackout); $('b-logo').classList.toggle('on', s.logo); $('b-clear').classList.toggle('on', s.clearText);
+    const box = $('slides'); box.innerHTML = '';
+    s.slides.forEach((sl, i) => { const b = document.createElement('button'); b.className = 'item' + (i === s.index ? ' cur' : ''); b.innerHTML = '<small></small>'; b.querySelector('small').textContent = sl.label || ''; b.append(sl.text); b.onclick = () => cmd({ action: 'go', index: i }); box.appendChild(b); });
+    box.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
+  }
+  async function loadPlaylist() {
+    const r = await fetch('/api/playlist', { headers: { 'X-Pin': pin } }); if (!r.ok) return;
+    const pl = await r.json(); const box = $('playlist'); box.innerHTML = '';
+    (pl?.items || []).forEach((it, i) => { const b = document.createElement('button'); b.className = 'item'; b.textContent = (i + 1) + '. ' + it.title; b.onclick = () => cmd({ action: 'playlistItem', playlistId: pl.id, index: i }); box.appendChild(b); });
+  }
+  async function start() {
+    const test = await fetch('/api/playlist', { headers: { 'X-Pin': pin } });
+    if (test.status === 401) return showLogin();
+    $('login').hidden = true; $('app').hidden = false;
+    es = new EventSource('/api/events?pin=' + encodeURIComponent(pin));
+    es.onmessage = e => render(JSON.parse(e.data));
+    es.onerror = () => { $('pos').textContent = 'Reconectando…'; };
+    loadPlaylist(); setInterval(loadPlaylist, 15000);
+  }
+  start();
+</script>
+</body>
+</html>

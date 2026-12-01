@@ -1,0 +1,100 @@
+// Pruebas de la lógica principal (sin Electron): node --test test/
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('path');
+const { parseLyrics, songSlides } = require('../src/main/songs');
+const { parseReference, Bibles } = require('../src/main/bible');
+const { HolyricsImporter, songFromHolyrics } = require('../src/main/importers/holyrics');
+const { AIService } = require('../src/main/ai');
+
+test('separa la letra en secciones con etiquetas', () => {
+  const s = parseLyrics('[Verso 1]\nA\nB\n\nCoro:\nC\nD\n\nE\nF\n\n[Coro]');
+  assert.deepStrictEqual(s.map(x => x.label), ['Verso 1', 'Coro', 'Verso 2', 'Coro']);
+  assert.strictEqual(s[3].text, 'C\nD');
+});
+
+test('líneas por diapositiva', () => {
+  const slides = songSlides({ sections: [{ label: 'Verso 1', text: '1\n2\n3\n4\n5' }] }, 2);
+  assert.strictEqual(slides.length, 3);
+});
+
+test('orden de presentación', () => {
+  const slides = songSlides({ sections: [{ label: 'Verso 1', text: 'a' }, { label: 'Coro', text: 'c' }], order: ['Coro', 'Verso 1', 'Coro'] });
+  assert.deepStrictEqual(slides.map(s => s.text), ['c', 'a', 'c']);
+});
+
+test('referencias bíblicas', () => {
+  assert.deepStrictEqual(parseReference('Juan 3:16-18'), { book: 42, chapter: 3, verses: [16, 17, 18] });
+  assert.strictEqual(parseReference('1 co 13').book, 45);
+  assert.strictEqual(parseReference('Primera de Juan 4:8').book, 61);
+  assert.strictEqual(parseReference('Isaías 53').book, 22);
+  assert.strictEqual(parseReference('xyz 1'), null);
+});
+
+test('Biblia incluida: búsqueda y bilingüe', () => {
+  const b = new Bibles({ biblesDir: '/nonexistent' }, path.join(__dirname, '..', 'resources', 'bibles'));
+  assert.ok(b.list().some(v => v.id === 'rv1909'));
+  const r = b.lookup('rv1909', 'Juan 3:16');
+  assert.match(r.verses[0].text, /de tal manera amó Dios/);
+  const item = b.buildItem({ primary: 'rv1909', secondary: 'kjv', book: 42, chapter: 3, verses: [16, 17], versesPerSlide: 1 });
+  assert.strictEqual(item.slides.length, 2);
+  assert.match(item.slides[0].sub, /For God so loved/);
+  assert.ok(b.search('rv1909', 'caridad sufrida').length >= 1);
+});
+
+test('Holyrics: JSON exportado', () => {
+  const s = songFromHolyrics({ title: 'X', artist: 'Y', lyrics: { paragraphs: [{ text: 'Título: X\nArtista: Y' }, { text: 'uno\ndos', description: '' }, { text: 'Cristo vive\nen mí', description: 'Coro' }] } });
+  assert.strictEqual(s.title, 'X');
+  assert.deepStrictEqual(s.sections.map(x => x.label), ['Verso 1', 'Coro']);
+});
+
+test('Holyrics: respaldo .zip con .mufl, JSON, TXT e imágenes', async () => {
+  const imp = new HolyricsImporter();
+  await imp.analyze([path.join(__dirname, 'fixtures', 'respaldo-holyrics.zip')]);
+  const sum = imp.summary([]);
+  assert.ok(sum.songs >= 3, 'detecta canciones');
+  assert.strictEqual(sum.mediaImages, 1);
+  assert.strictEqual(sum.unknownCount, 1);
+  assert.ok(sum.sample.some(x => x.title === 'Hay Libertad'));
+});
+
+function mockFetch(handler) {
+  const calls = [];
+  const fn = async (url, init) => { calls.push({ url, init }); return handler(url, init); };
+  fn.calls = calls; return fn;
+}
+const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).toString('base64');
+
+test('IA Cloudflare: mejora el prompt y genera 4 imágenes (multipart FLUX.2)', async () => {
+  const f = mockFetch((url, init) => {
+    if (url.includes('llama')) return json({ success: true, result: { response: 'mountains at sunrise, purple sky, no text' } });
+    return json({ success: true, result: { image: PNG } });
+  });
+  const settings = { ai: { provider: 'cloudflare', accountId: 'abc123', textModel: '@cf/meta/llama-3.1-8b-instruct-fast', imageModel: '@cf/black-forest-labs/flux-2-klein-4b', variants: 4 } };
+  const ai = new AIService({ getSettings: () => settings, getToken: () => 'TOKEN', fetchImpl: f });
+  const p = await ai.enhance('montañas con cielo morado');
+  assert.match(p, /mountains/);
+  assert.match(f.calls[0].url, /accounts\/abc123\/ai\/run\/@cf\/meta/);
+  assert.strictEqual(f.calls[0].init.headers.Authorization, 'Bearer TOKEN');
+  const res = await ai.generate(p, { count: 4 });
+  assert.strictEqual(res.length, 4);
+  assert.ok(res.every(r => r.ok && r.dataURL.startsWith('data:image/png;base64,')));
+  const imgCall = f.calls.find(c => c.url.includes('flux-2-klein-4b'));
+  assert.match(imgCall.init.headers['Content-Type'], /^multipart\/form-data; boundary=/);
+  const body = imgCall.init.body.toString();
+  assert.match(body, /name="prompt"/); assert.match(body, /name="width"\r\n\r\n1360/); assert.match(body, /name="height"\r\n\r\n768/);
+});
+
+test('IA Cloudflare: JSON para FLUX.1 schnell y errores claros', async () => {
+  const f = mockFetch(() => json({ success: false, errors: [{ code: 4006, message: 'you have used up your daily free allocation of 10,000 neurons' }] }, 429));
+  const settings = { ai: { provider: 'cloudflare', accountId: 'a', imageModel: '@cf/black-forest-labs/flux-1-schnell' } };
+  const ai = new AIService({ getSettings: () => settings, getToken: () => 't', fetchImpl: f });
+  await assert.rejects(ai.generate('x', { count: 1 }), /cuota gratuita/);
+  assert.strictEqual(JSON.parse(f.calls[0].init.body).steps, 6);
+});
+
+test('IA: sin token avisa qué falta', async () => {
+  const ai = new AIService({ getSettings: () => ({ ai: { provider: 'cloudflare', accountId: 'a' } }), getToken: () => '', fetchImpl: async () => { throw new Error('no debería llamar'); } });
+  await assert.rejects(ai.enhance('x'), /API Token/);
+});

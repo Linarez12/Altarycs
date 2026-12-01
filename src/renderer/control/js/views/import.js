@@ -1,0 +1,110 @@
+// Vista "Importar / Migrar": asistente de 4 pasos para traer el respaldo de Holyrics
+// con reporte previo (nada se importa en silencio).
+import { S, call, h, icon, btn, toast, reloadData } from '../core.js';
+
+export async function render(root) {
+  const st = { step: 1, paths: [], summary: null, report: null, mode: 'skip', importMedia: true, importPlaylists: true, busy: false };
+  const stepsEl = h('div.steps');
+  const main = h('div.panel-body');
+
+  const STEPS = ['Seleccionar archivo', 'Analizar respaldo', 'Importar datos', 'Reporte de migración'];
+  function renderSteps() {
+    stepsEl.innerHTML = '';
+    STEPS.forEach((l, i) => stepsEl.appendChild(h('div.step', { class: i + 1 < st.step ? 'done' : i + 1 === st.step ? 'cur' : '' }, h('span.n', i + 1 < st.step ? '✓' : i + 1), l)));
+  }
+
+  async function pick(kind) {
+    const p = await call('holyrics.pick', kind);
+    if (!p.length) return;
+    st.paths = p; st.step = 2; renderAll(); analyze();
+  }
+
+  async function analyze() {
+    st.busy = true; renderAll();
+    try { st.summary = await call('holyrics.analyze', st.paths); }
+    catch (e) { toast('Error al analizar: ' + e.message, 'error'); st.step = 1; }
+    st.busy = false; renderAll();
+  }
+
+  async function commit() {
+    st.busy = true; st.step = 3; renderAll();
+    try {
+      st.report = await call('holyrics.commit', { mode: st.mode, importMedia: st.importMedia, importPlaylists: st.importPlaylists });
+      st.step = 4; await reloadData('all');
+    } catch (e) { toast('Error al importar: ' + e.message, 'error'); st.step = 2; }
+    st.busy = false; renderAll();
+  }
+
+  const row = (label, value, ic) => h('div.stat-row', h('span', ic ? icon(ic, 15) : null, ' ', label), h('b', value));
+
+  function renderMain() {
+    main.innerHTML = '';
+    if (st.step === 1) {
+      main.append(
+        h('h3', 'Traé tu biblioteca de Holyrics'),
+        h('p.muted', 'Podés elegir el respaldo completo (.zip), una carpeta extraída, o archivos exportados desde Holyrics: "Holyrics File JSON" (Canciones → Exportar), listas de canciones .mufl, listas de reproducción .hpls o canciones en .txt. También se importan las imágenes y videos que vengan en el respaldo.'),
+        h('div.row.wrap', { style: { margin: '16px 0' } },
+          btn('Elegir archivos de respaldo…', { icon: 'upload', kind: 'primary', onClick: () => pick('file') }),
+          btn('Elegir carpeta extraída…', { icon: 'folder', onClick: () => pick('folder') })),
+        h('div.card', h('h3', icon('database', 16), '¿Dónde encuentro mis datos de Holyrics?'),
+          h('ul.small', { style: { lineHeight: 1.7, paddingLeft: '18px', margin: 0 } },
+            h('li', 'En Holyrics: menú Archivo → Respaldo / Backup → Crear respaldo (genera un .zip).'),
+            h('li', 'O en Canciones → Exportar → "Holyrics File JSON" (el formato más completo para letras).'),
+            h('li', 'La carpeta de datos suele estar donde instalaste Holyrics, dentro de "files".'),
+            h('li', 'Antes de importar, Proyecta te muestra un reporte con todo lo que encontró.'))));
+    } else if (st.step === 2) {
+      if (st.busy || !st.summary) { main.append(h('div.row', h('div.spinner'), h('span', 'Analizando respaldo…'))); return; }
+      const s = st.summary;
+      const modeSel = h('select.input', { onchange: e => st.mode = e.target.value },
+        h('option', { value: 'skip' }, 'Omitir (conservar la mía)'), h('option', { value: 'rename' }, 'Importar como copia'), h('option', { value: 'replace' }, 'Reemplazar con la de Holyrics'));
+      modeSel.value = st.mode;
+      main.append(
+        h('h3', 'Reporte previo de migración'),
+        h('p.small.muted', st.paths.map(p => p.split(/[\\/]/).pop()).join(', ')),
+        h('div.grid2',
+          h('div.card', row('Archivos revisados', s.files, 'folder'), row('Canciones detectadas', s.songs, 'music'), row('Ya existen en Proyecta', s.duplicates, 'copy'),
+            row('Listas de reproducción', s.playlists, 'list'), row('Imágenes', s.mediaImages, 'image'), row('Videos', s.mediaVideos, 'play')),
+          h('div.card',
+            h('label.field', h('span', 'Si una canción ya existe'), modeSel),
+            h('label.check', h('input', { type: 'checkbox', checked: st.importMedia, onchange: e => st.importMedia = e.target.checked }), 'Importar imágenes y videos como fondos'),
+            h('label.check', h('input', { type: 'checkbox', checked: st.importPlaylists, onchange: e => st.importPlaylists = e.target.checked }), 'Importar listas de reproducción'),
+            h('p.hint', 'Se creará un respaldo automático de Proyecta antes de modificar algo.'))),
+        s.sample.length ? h('div.card', { style: { marginTop: '12px' } }, h('h3', 'Muestra'), h('div.list', s.sample.map(x => h('div.li', icon('music', 14), h('div.t', h('b', x.title), h('small', `${x.artist || '—'} · ${x.sections} secciones`)))))) : null,
+        s.unknownCount || s.warnings.length ? h('div.card', { style: { marginTop: '12px', borderColor: 'var(--warn)' } },
+          h('h3', icon('bell', 16), `Avisos (${s.warnings.length}) y archivos no reconocidos (${s.unknownCount})`),
+          h('div.small', { style: { maxHeight: '160px', overflow: 'auto' } }, [...s.warnings, ...s.unknown.map(u => 'No reconocido: ' + u)].map(t => h('div', '• ' + t))),
+          h('p.hint', 'Los archivos no reconocidos (configuraciones internas, bases de datos propias de Holyrics, etc.) no se importan, pero no se pierde nada: tu respaldo original queda intacto.')) : null,
+        h('div.row', { style: { marginTop: '14px' } },
+          btn('Volver', { icon: 'left', onClick: () => { st.step = 1; renderAll(); } }),
+          btn(`Importar ${s.songs} canciones${st.importMedia && s.media ? ` y ${s.media} medios` : ''}`, { icon: 'import', kind: 'primary', disabled: !s.songs && !s.media && !s.playlists, onClick: async () => { await call('backup.create', { label: 'antes-de-importar' }); commit(); } })));
+    } else if (st.step === 3) {
+      main.append(h('div.row', h('div.spinner'), h('span', 'Importando… no cierres el programa.')));
+    } else {
+      const r = st.report;
+      const errors = r.mediaFailed;
+      main.append(
+        h('div.result-ok', icon('check', 20), errors ? 'Migración completada con avisos' : 'Migración completada con éxito'),
+        h('div.grid2', { style: { marginTop: '12px' } },
+          h('div.card', h('h3', 'Reporte de migración'),
+            row('Canciones importadas', r.songsImported, 'music'), row('Canciones omitidas (ya existían)', r.songsSkipped, 'copy'), row('Canciones reemplazadas', r.songsReplaced, 'edit'),
+            row('Listas del servicio', r.playlistsImported, 'list'), row('Fondos / medios', r.mediaImported, 'image'),
+            r.missingInPlaylists ? row('Elementos de listas sin canción', r.missingInPlaylists, 'x') : null),
+          h('div.card', h('h3', 'Resultado'),
+            h('div.col', h('span.pill.ok', '✓ Datos listos para usar'), errors ? h('span.pill.warn', `${errors} medio(s) no se pudieron copiar`) : h('span.pill.ok', '✓ Sin errores'),
+              r.unknownCount ? h('span.pill', `${r.unknownCount} archivo(s) internos no aplicables`) : null),
+            r.warnings.length ? h('details', { style: { marginTop: '10px' } }, h('summary', 'Ver detalles'), h('div.small', r.warnings.map(w => h('div', '• ' + w)))) : null)),
+        h('div.row', { style: { marginTop: '14px' } },
+          btn('Ir a Canciones', { icon: 'music', kind: 'primary', onClick: () => window.__go('songs') }),
+          btn('Importar otro respaldo', { icon: 'import', onClick: () => { Object.assign(st, { step: 1, paths: [], summary: null, report: null }); renderAll(); } })));
+    }
+  }
+  function renderAll() { renderSteps(); renderMain(); }
+
+  root.appendChild(h('div.page', { style: { gridTemplateColumns: '260px 1fr' } },
+    h('section.panel', h('div.panel-head', h('h2', icon('import', 17), 'Importar desde Holyrics')), h('div.panel-body', stepsEl,
+      h('div.hint', { style: { marginTop: '18px' } }, 'Otras importaciones:'),
+      h('div.col', btn('Versión de la Biblia', { icon: 'book', kind: 'sm', onClick: () => window.__go('bible') }), btn('Fondos e imágenes', { icon: 'image', kind: 'sm', onClick: () => window.__go('media') }), btn('Letra desde la web', { icon: 'globe', kind: 'sm', onClick: () => window.__go('songs') })))),
+    h('section.panel', main)));
+  renderAll();
+  window.__importPaths = paths => { st.paths = paths; st.step = 2; renderAll(); analyze(); }; // usado por pruebas automáticas
+}

@@ -1,0 +1,47 @@
+{
+  "name": "proyecta",
+  "productName": "Proyecta",
+  "version": "1.0.0",
+  "description": "Programa de proyección para iglesias y eventos: canciones, Biblia, fondos, IA (Cloudflare Workers AI), importador de Holyrics y control remoto por Wi-Fi. Optimizado para PCs de 8 GB de RAM.",
+  "main": "src/main/main.js",
+  "author": "Proyecta",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "test": "node --test test/*.test.js",
+    "dist:win": "electron-builder --win --x64",
+    "dist:linux": "electron-builder --linux AppImage"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "java-deserialization": "^0.1.0"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "org.proyecta.app",
+    "productName": "Proyecta",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "resources/**/*", "package.json", "!**/*.map"],
+    "asarUnpack": ["resources/bibles/**"],
+    "compression": "maximum",
+    "electronLanguages": ["es", "es-419", "en-US"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Proyecta",
+      "language": "3082",
+      "artifactName": "Proyecta-Setup-${version}.${ext}"
+    },
+    "portable": { "artifactName": "Proyecta-Portable-${version}.${ext}" },
+    "linux": { "target": ["AppImage"], "category": "Video", "icon": "build/icon.png" }
+  }
+}

@@ -1,0 +1,100 @@
+// Biblioteca de medios: fondos (imagen/video/color), logos y generados por IA.
+// Las miniaturas se guardan como JPEG pequeños para que las galerías no carguen
+// imágenes de 4K en memoria (clave para PCs con 8 GB de RAM).
+const fs = require('fs');
+const path = require('path');
+const { nativeImage } = require('electron');
+const { uid } = require('./store');
+
+const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
+const VIDEO_EXT = ['.mp4', '.webm', '.m4v', '.mov'];
+
+function kindOf(file) {
+  const ext = path.extname(file).toLowerCase();
+  if (IMAGE_EXT.includes(ext)) return 'image';
+  if (VIDEO_EXT.includes(ext)) return 'video';
+  return null;
+}
+
+function safeName(name) {
+  return name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 60) || 'archivo';
+}
+
+class MediaLibrary {
+  constructor(store) { this.store = store; }
+
+  pathOf(m) { return m?.file ? path.join(this.store.mediaDir, m.file) : null; }
+  thumbPathOf(m) { return m?.thumb ? path.join(this.store.thumbDir, m.thumb) : null; }
+
+  async importFile(srcPath, opts = {}) {
+    const type = kindOf(srcPath);
+    if (!type) throw new Error('Formato no soportado: ' + path.basename(srcPath));
+    const id = uid('m-');
+    const ext = path.extname(srcPath).toLowerCase();
+    const base = safeName(path.basename(srcPath, ext));
+    const file = `${base}-${id.slice(-6)}${ext}`;
+    fs.copyFileSync(srcPath, path.join(this.store.mediaDir, file));
+    return this._register({ id, type, file, name: opts.name || path.basename(srcPath, ext), ...opts });
+  }
+
+  async importBuffer(buf, filename, opts = {}) {
+    const type = kindOf(filename);
+    if (!type) throw new Error('Formato no soportado: ' + filename);
+    const id = uid('m-');
+    const ext = path.extname(filename).toLowerCase();
+    const file = `${safeName(path.basename(filename, ext))}-${id.slice(-6)}${ext}`;
+    fs.writeFileSync(path.join(this.store.mediaDir, file), buf);
+    return this._register({ id, type, file, name: opts.name || path.basename(filename, ext), ...opts });
+  }
+
+  async _register(item) {
+    const role = item.role || 'background'; // 'background' | 'logo'
+    const rec = { source: 'local', ...item, role, createdAt: Date.now() };
+    if (rec.type === 'image') rec.thumb = this._imageThumb(rec);
+    else if (rec.type === 'video') rec.thumb = await this._videoThumb(rec); // puede quedar null: el renderer la genera
+    this.store.upsert('media', rec);
+    return rec;
+  }
+
+  _imageThumb(rec) {
+    try {
+      const img = nativeImage.createFromPath(this.pathOf(rec));
+      if (img.isEmpty()) return null; // p.ej. WEBP/GIF en algunas plataformas: la UI usa el original
+      const size = img.getSize();
+      rec.width = size.width; rec.height = size.height;
+      const t = img.resize({ width: 320, quality: 'good' });
+      const name = rec.id + '.jpg';
+      fs.writeFileSync(path.join(this.store.thumbDir, name), t.toJPEG(78));
+      return name;
+    } catch { return null; }
+  }
+
+  async _videoThumb(rec) {
+    try {
+      const t = await nativeImage.createThumbnailFromPath(this.pathOf(rec), { width: 320, height: 180 });
+      if (t.isEmpty()) return null;
+      const name = rec.id + '.jpg';
+      fs.writeFileSync(path.join(this.store.thumbDir, name), t.toJPEG(78));
+      return name;
+    } catch { return null; } // Linux no soporta miniaturas del sistema: lo hace el renderer
+  }
+
+  saveThumbFromDataURL(id, dataURL) {
+    const rec = this.store.get('media', id);
+    if (!rec) return null;
+    const buf = Buffer.from(dataURL.split(',')[1], 'base64');
+    const name = rec.id + '.jpg';
+    fs.writeFileSync(path.join(this.store.thumbDir, name), buf);
+    return this.store.upsert('media', { id, thumb: name });
+  }
+
+  remove(id) {
+    const rec = this.store.get('media', id);
+    if (!rec || rec.builtin) return false;
+    for (const p of [this.pathOf(rec), this.thumbPathOf(rec)]) { try { if (p) fs.unlinkSync(p); } catch {} }
+    this.store.remove('media', id);
+    return true;
+  }
+}
+
+module.exports = { MediaLibrary, kindOf, IMAGE_EXT, VIDEO_EXT, safeName };

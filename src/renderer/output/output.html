@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; img-src 'self' app: media: data:; media-src media:; style-src 'self' 'unsafe-inline' app:; script-src 'self' app:">
+<title>Proyecta — Salida</title>
+<link rel="stylesheet" href="app://ui/shared/stage.css">
+<link rel="stylesheet" href="output.css">
+</head>
+<body>
+<div id="out"></div>
+<div id="stage" hidden>
+  <header><div id="st-title"></div><div id="st-clock"></div></header>
+  <main>
+    <section class="cur"><div class="lbl">EN VIVO <span id="st-pos"></span></div><div id="st-cur" class="txt"></div></section>
+    <section class="nxt"><div class="lbl">SIGUIENTE</div><div id="st-next" class="txt"></div></section>
+  </main>
+  <footer><div id="st-msg"></div><div id="st-timer"></div></footer>
+  <div id="st-mini"></div>
+</div>
+<script type="module" src="output.js"></script>
+</body>
+</html>

@@ -1,0 +1,224 @@
+// Armazón de la ventana de control: barra superior, menú lateral, barra de estado,
+// atajos de teclado y enrutamiento entre vistas.
+import { S, api, call, h, icon, btn, toast, modal, emit, on, reloadData } from './core.js';
+import { fmtClock } from 'app://ui/shared/render.js';
+
+const VIEWS = [
+  { id: 'home', label: 'Inicio', icon: 'home' },
+  { id: 'songs', label: 'Canciones', icon: 'music' },
+  { id: 'bible', label: 'Biblia', icon: 'book' },
+  { id: 'presentations', label: 'Presentaciones', icon: 'slides' },
+  { id: 'playlists', label: 'Lista del servicio', icon: 'list' },
+  { id: 'themes', label: 'Temas', icon: 'palette' },
+  { id: 'media', label: 'Fondos y medios', icon: 'image' },
+  { id: 'ai', label: 'IA Asistente', icon: 'sparkles', cls: 'ai' },
+  { sep: true },
+  { id: 'import', label: 'Importar / Migrar', icon: 'import' },
+  { id: 'backups', label: 'Respaldos', icon: 'database' },
+  { id: 'settings', label: 'Configuración', icon: 'settings' }
+];
+
+const loaded = {};
+async function loadView(id) {
+  if (!loaded[id]) loaded[id] = await import(`./views/${id}.js`);
+  return loaded[id];
+}
+
+let cleanup = null;
+export async function go(view, opts = {}) {
+  S.view = view;
+  Object.assign(S, opts);
+  cleanup?.(); cleanup = null;
+  const root = document.getElementById('view');
+  root.innerHTML = '';
+  renderSidebar();
+  try {
+    const mod = await loadView(view);
+    if (S.view !== view) return;
+    cleanup = (await mod.render(root)) || null;
+  } catch (e) { console.error(e); root.appendChild(h('div.empty', 'Error al abrir la vista: ' + e.message)); }
+}
+window.__go = go;
+
+function renderSidebar() {
+  const nav = document.getElementById('sidebar');
+  nav.innerHTML = '';
+  for (const v of VIEWS) {
+    if (v.sep) { nav.appendChild(h('div.nav-sep')); continue; }
+    nav.appendChild(h('button.nav-item', { class: (S.view === v.id ? 'active ' : '') + (v.cls || ''), title: v.label, onclick: () => go(v.id) }, icon(v.icon, 19), h('span', v.label)));
+  }
+}
+
+// ---------- Barra superior ----------
+const L = cmd => call('live.cmd', cmd);
+function renderTopbar() {
+  const tb = document.getElementById('topbar');
+  const s = S.live || {};
+  const t = s.timer || {};
+  tb.innerHTML = '';
+  const tbtn = (label, ic, on, onclick, extra = '', title) => h('button.tb-btn', { class: (on ? 'on ' : '') + extra, onclick, title: title || label }, icon(ic, 20), h('span', label));
+  tb.append(
+    h('div.brand', h('div.logo', icon('live', 18)), h('span', 'Proyecta')),
+    tbtn('Proyección', 'monitor', S.windows.output, () => call('windows.toggle', 'output').then(w => { S.windows = w; renderTopbar(); }), '', 'Abrir/cerrar la proyección principal'),
+    tbtn('Escenario', 'stage', S.windows.stage, () => call('windows.toggle', 'stage').then(w => { S.windows = w; renderTopbar(); }), '', 'Monitor de retorno para músicos y predicador'),
+    h('div.tb-sep'),
+    tbtn('Logo', 'cross', s.logo, () => L({ action: 'logo' }), '', 'Mostrar/ocultar logo (L)'),
+    tbtn('Negro', 'square', s.blackout, () => L({ action: 'black' }), 'danger', 'Pantalla negra (B)'),
+    tbtn('Sin texto', 'eraser', s.clearText, () => L({ action: 'clearText' }), '', 'Ocultar texto, dejar fondo (C)'),
+    tbtn('Limpiar', 'x', false, () => L({ action: 'clearAll' }), '', 'Quitar todo de la pantalla (Esc)'),
+    tbtn('Alerta', 'bell', !!s.alert, () => s.alert ? L({ action: 'alert', alert: null }) : openAlert(), s.alert ? 'danger' : '', 'Aviso rápido en pantalla (A)'),
+    h('div.tb-sep'),
+    h('div.tb-timer', { title: 'Temporizador' },
+      icon('timer', 18),
+      h('span.clock#tb-clock', { onclick: openTimer }, timerLabel(t)),
+      h('button.icon-btn', { title: t.mode === 'running' ? 'Pausar' : 'Iniciar', onclick: () => timerCmd(t.mode === 'running' ? 'pause' : 'start') }, icon(t.mode === 'running' ? 'pause' : 'play', 16)),
+      h('button.icon-btn', { title: 'Reiniciar', onclick: () => timerCmd('reset') }, icon('stop', 15))
+    ),
+    h('div.grow'),
+    h('div.livepill', { class: s.item && !s.blackout ? 'on' : '' }, h('span.d'), s.item && !s.blackout ? 'EN VIVO' : 'En espera'),
+    h('button.icon-btn', { title: 'Apariencia: ' + appearanceLabel(), onclick: cycleAppearance }, icon(S.settings.appearance === 'light' ? 'sun' : S.settings.appearance === 'dark' ? 'moon' : 'auto', 19)),
+    h('button.icon-btn', { title: 'Configuración', onclick: () => go('settings') }, icon('settings', 19))
+  );
+}
+export function timerCmd(op, extra = {}) { return call('live.cmd', { action: 'timer', op, ...extra }).catch(e => toast(e.message, 'error')); }
+
+function timerLabel(t) {
+  if (!t) return '0:00';
+  const sec = t.mode === 'running' ? (t.endAt - Date.now()) / 1000 : t.remaining;
+  return (sec < 0 ? '-' : '') + fmtClock(Math.abs(sec));
+}
+
+function appearanceLabel() { return { system: 'automática (sistema)', dark: 'oscura', light: 'clara' }[S.settings.appearance || 'system']; }
+async function cycleAppearance() {
+  const order = ['system', 'dark', 'light'];
+  const next = order[(order.indexOf(S.settings.appearance || 'system') + 1) % 3];
+  S.settings = await call('settings.set', { appearance: next });
+  applyAppearance();
+  renderTopbar();
+  toast('Apariencia: ' + appearanceLabel(), 'info', 1500);
+}
+export function applyAppearance() {
+  const pref = S.settings.appearance || 'system';
+  const dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyAppearance);
+
+// ---------- Alerta y temporizador ----------
+export function openAlert() {
+  const presets = ['Auto mal estacionado, placas: ', 'Padres del niño ___, favor pasar a Guardería', 'Se solicita un médico en el salón', 'Favor silenciar sus teléfonos'];
+  const text = h('textarea.input', { rows: 3, placeholder: 'Escribí el aviso…' });
+  const style = h('select.input', h('option', { value: 'bar' }, 'Barra fija inferior'), h('option', { value: 'ticker' }, 'Texto en movimiento (marquesina)'));
+  const target = h('select.input', h('option', { value: 'all' }, 'Proyección y escenario'), h('option', { value: 'stage' }, 'Sólo monitor de escenario'));
+  const secs = h('select.input', ...[[0, 'Hasta que lo quite'], [15, '15 segundos'], [30, '30 segundos'], [60, '1 minuto'], [120, '2 minutos']].map(([v, l]) => h('option', { value: v }, l)));
+  secs.value = '30';
+  modal('Aviso rápido en pantalla', h('div',
+    h('div.chips', { style: { marginBottom: '10px' } }, presets.map(p => h('button.chip', { onclick: () => { text.value = p; text.focus(); } }, p.replace(/: $/, '…')))),
+    h('label.field', h('span', 'Texto del aviso'), text),
+    h('div.grid3', h('label.field', h('span', 'Estilo'), style), h('label.field', h('span', 'Dónde'), target), h('label.field', h('span', 'Duración'), secs))
+  ), { actions: [{ label: 'Cancelar' }, { label: 'Mostrar aviso', kind: 'live', icon: 'bell', onClick: () => { if (!text.value.trim()) return false; L({ action: 'alert', alert: { text: text.value.trim(), style: style.value, target: target.value, seconds: Number(secs.value) } }); } }] });
+}
+
+export function openTimer() {
+  const t = S.live?.timer || {};
+  const min = h('input.input', { type: 'number', min: 0, max: 600, value: Math.round((t.duration || 300) / 60) });
+  const until = h('input.input', { type: 'time', value: '' });
+  const label = h('input.input', { value: t.label || '', placeholder: 'Ej.: Inicio del servicio' });
+  const show = h('input', { type: 'checkbox', checked: !!t.showOnOutput });
+  const quick = [1, 3, 5, 10, 15, 30, 45].map(m => h('button.chip', { onclick: () => { min.value = m; } }, m + ' min'));
+  modal('Temporizador / cuenta regresiva', h('div',
+    h('div.chips', { style: { marginBottom: '12px' } }, quick),
+    h('div.grid2', h('label.field', h('span', 'Minutos'), min), h('label.field', h('span', 'o contar hasta la hora'), until)),
+    h('label.field', h('span', 'Etiqueta (opcional)'), label),
+    h('label.check', show, 'Mostrar también en la proyección principal (esquina superior)'),
+    h('p.hint', 'El temporizador siempre se ve en el monitor de escenario y en la barra superior.')
+  ), { actions: [
+    { label: 'Reiniciar', icon: 'stop', onClick: () => timerCmd('reset') },
+    { label: 'Iniciar', kind: 'primary', icon: 'play', onClick: async () => {
+      if (until.value) await timerCmd('until', { time: until.value, label: label.value, showOnOutput: show.checked });
+      else { await timerCmd('set', { seconds: Number(min.value) * 60, label: label.value, showOnOutput: show.checked }); await timerCmd('start'); }
+    } }
+  ] });
+}
+
+// ---------- Barra de estado ----------
+let metrics = { memMB: 0, cpu: 0 };
+function renderStatus() {
+  const s = S.live || {};
+  const sb = document.getElementById('statusbar');
+  sb.innerHTML = '';
+  sb.append(
+    h('span', h('span.dot', { style: { background: s.blackout ? 'var(--live)' : 'var(--ok)' } }), s.blackout ? 'Pantalla negra' : 'Listo para proyectar'),
+    h('span', 'En vivo: ', h('b', s.item?.title || '—')),
+    s.item ? h('span', `Diapositiva ${s.index + 1} de ${s.total}`) : null,
+    h('span.sp'),
+    h('span', 'Proyección: ', h('b', { style: { color: S.windows.output ? 'var(--ok)' : 'var(--muted)' } }, S.windows.output ? 'Activa' : 'Cerrada')),
+    h('span', 'Escenario: ', h('b', { style: { color: S.windows.stage ? 'var(--ok)' : 'var(--muted)' } }, S.windows.stage ? 'Activo' : 'Cerrado')),
+    h('span', `Memoria: ${metrics.memMB} MB`),
+    h('span', `CPU: ${metrics.cpu}%`)
+  );
+}
+setInterval(async () => { try { metrics = await call('app.metrics'); renderStatus(); } catch {} }, 6000);
+setInterval(() => { const c = document.getElementById('tb-clock'); if (c && S.live?.timer?.mode === 'running') c.textContent = timerLabel(S.live.timer); }, 500);
+
+// ---------- Atajos de teclado ----------
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
+  if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); if (S.view !== 'home') go('home'); setTimeout(() => document.querySelector('#lib-search')?.focus(), 50); return; }
+  if (typing || document.querySelector('.modal-wrap')) return;
+  const k = e.key;
+  if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)) { e.preventDefault(); L({ action: 'next' }); }
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); L({ action: 'prev' }); }
+  else if (k === 'Home') L({ action: 'go', index: 0 });
+  else if (k === 'End') L({ action: 'go', index: 999 });
+  else if (k.toLowerCase() === 'b') L({ action: 'black' });
+  else if (k.toLowerCase() === 'l') L({ action: 'logo' });
+  else if (k.toLowerCase() === 'c') L({ action: 'clearText' });
+  else if (k.toLowerCase() === 'a') openAlert();
+  else if (k.toLowerCase() === 't') openTimer();
+  else if (k === 'Escape') L({ action: 'clearAll' });
+  else if (k === 'Enter') emit('send-preview');
+  else if (/^[1-9]$/.test(k)) L({ action: 'go', index: Number(k) - 1 });
+  else if (k === 'F5') { e.preventDefault(); call('windows.toggle', 'output', true).then(w => { S.windows = w; renderTopbar(); }); }
+});
+
+// ---------- Arrastrar archivos para importar fondos ----------
+let dragDepth = 0, dropEl = null;
+window.addEventListener('dragenter', e => { if (![...e.dataTransfer.types].includes('Files')) return; dragDepth++; if (!dropEl) dropEl = document.body.appendChild(h('div.drop-overlay', 'Soltá para agregar a Fondos y medios')); });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; dropEl?.remove(); dropEl = null; } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', async e => {
+  e.preventDefault(); dragDepth = 0; dropEl?.remove(); dropEl = null;
+  if (e.defaultPrevented && e._handled) return;
+  const paths = [...e.dataTransfer.files].map(f => api.pathForFile(f)).filter(Boolean);
+  if (!paths.length) return;
+  const added = await call('media.importPaths', paths, 'background');
+  if (added.length) { toast(`${added.length} archivo(s) agregados a Fondos`, 'ok'); await reloadData('media'); }
+});
+
+// ---------- Letra capturada desde el navegador integrado ----------
+api.on('web:lyrics', async data => {
+  const mod = await loadView('songs');
+  await go('songs');
+  mod.openImported?.(data);
+});
+
+// ---------- Eventos del proceso principal ----------
+api.on('live', snap => { S.live = snap; renderTopbar(); renderStatus(); emit('live', snap); });
+api.on('store', name => reloadData(name === 'all' ? 'all' : name));
+api.on('toast', t => toast(t.text, t.type));
+api.on('windows', w => { S.windows = w; renderTopbar(); renderStatus(); });
+api.on('appearance', () => applyAppearance());
+on('data', () => { renderTopbar(); });
+
+// ---------- Inicio ----------
+(async () => {
+  await reloadData('all');
+  applyAppearance();
+  S.live = await call('live.state');
+  S.windows = await call('windows.state');
+  S.playlistId = S.data.playlists[0]?.id || null;
+  renderTopbar(); renderStatus();
+  go('home');
+})();

@@ -1,0 +1,25 @@
+/* Estilos del escenario de proyección (compartidos por salida y mini-vistas) */
+.pj-stage { position: relative; overflow: hidden; background: #000; aspect-ratio: 16 / 9; contain: strict; user-select: none; }
+.pj-bg, .pj-overlay, .pj-text, .pj-logo, .pj-black, .pj-alert, .pj-timer { position: absolute; inset: 0; }
+.pj-bg { opacity: 0; }
+.pj-bg img, .pj-bg video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pj-video-badge { position: absolute; right: 6px; bottom: 6px; font: 600 10px "Segoe UI", sans-serif; color: #fff; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 6px; }
+.pj-overlay { background: #000; opacity: 0; z-index: 3; transition: opacity .4s; }
+.pj-text { display: flex; flex-direction: column; z-index: 5; opacity: 0; box-sizing: border-box; white-space: pre-line; overflow: hidden; word-break: break-word; }
+.pj-text .pj-fit { width: 100%; }
+.pj-text.band .pj-fit { background: rgba(0,0,0,.55); padding: .3em .6em; border-radius: .2em; }
+.pj-sub { font-size: .62em; opacity: .9; margin-top: .45em; font-weight: 500; }
+.pj-ref { font-size: .45em; opacity: .85; margin-top: .7em; font-weight: 600; letter-spacing: .02em; }
+.pj-ann-title { font-size: 1.15em; font-weight: 800; margin-bottom: .35em; }
+.pj-ann-body { font-size: .72em; font-weight: 500; }
+.pj-logo { z-index: 8; display: grid; place-items: center; background: #000; opacity: 0; transition: opacity .5s; pointer-events: none; }
+.pj-logo.on { opacity: 1; }
+.pj-logo img, .pj-logo video { max-width: 60%; max-height: 60%; object-fit: contain; }
+.pj-logo-default { font-size: 22vh; color: #fff; opacity: .9; }
+.pj-black { z-index: 9; background: #000; opacity: 0; transition: opacity .4s; pointer-events: none; }
+.pj-black.on { opacity: 1; }
+.pj-alert { z-index: 10; inset: auto 0 0 0; background: linear-gradient(90deg, #b91c1c, #dc2626); color: #fff; font: 700 30px "Segoe UI", Arial, sans-serif; padding: .35em .8em; text-align: center; transform: translateY(110%); transition: transform .35s ease; white-space: nowrap; overflow: hidden; }
+.pj-alert.on { transform: none; }
+.pj-alert.ticker span { display: inline-block; padding-left: 100%; animation: pj-ticker 14s linear infinite; }
+@keyframes pj-ticker { to { transform: translateX(-100%); } }
+.pj-timer { z-index: 11; inset: 3% 3% auto auto; display: none; font: 700 54px "Segoe UI", sans-serif; color: #fff; background: rgba(0,0,0,.55); padding: .1em .45em; border-radius: .25em; font-variant-numeric: tabular-nums; }

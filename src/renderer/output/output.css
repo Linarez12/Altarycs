@@ -1,0 +1,23 @@
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+#out { position: absolute; inset: 0; display: grid; place-items: center; }
+#out .pj-stage { width: 100vw; height: 100vh; aspect-ratio: auto; }
+/* Monitor de escenario */
+#stage { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr auto; color: #fff; font-family: "Segoe UI", Arial, sans-serif; background: #05070b; }
+#stage[hidden] { display: none; }
+#stage header, #stage footer { display: flex; justify-content: space-between; align-items: center; padding: 1.2vh 2vw; background: #0d1320; }
+#st-title { font-size: 3vh; font-weight: 600; opacity: .85; }
+#st-clock { font-size: 5vh; font-weight: 700; font-variant-numeric: tabular-nums; }
+#stage main { display: grid; grid-template-columns: 1.65fr 1fr; gap: 1.5vw; padding: 2vh 2vw; min-height: 0; }
+#stage section { background: #0b1019; border: 2px solid #1e293b; border-radius: 1.2vh; padding: 2vh 1.5vw; display: flex; flex-direction: column; min-height: 0; }
+#stage section.cur { border-color: #16a34a; }
+#stage .lbl { font-size: 2.2vh; font-weight: 700; letter-spacing: .12em; color: #94a3b8; margin-bottom: 1vh; }
+#stage .cur .lbl { color: #4ade80; }
+#stage .txt { flex: 1; white-space: pre-line; font-weight: 700; line-height: 1.18; overflow: hidden; }
+#st-cur { font-size: 6.4vh; }
+#st-next { font-size: 4vh; color: #cbd5e1; }
+#st-msg { font-size: 4.2vh; font-weight: 700; color: #facc15; }
+#st-timer { font-size: 7vh; font-weight: 800; font-variant-numeric: tabular-nums; color: #38bdf8; }
+#st-timer.over { color: #f87171; }
+#st-mini { position: absolute; right: 2vw; top: 9vh; width: 18vw; display: none; border-radius: .8vh; overflow: hidden; border: 1px solid #334155; }
+#st-mini.on { display: block; }
+.st-alert { position: absolute; left: 0; right: 0; bottom: 12vh; text-align: center; font-size: 4vh; font-weight: 700; background: #b91c1c; padding: 1vh; }
