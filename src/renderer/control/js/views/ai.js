@@ -113,7 +113,7 @@ export async function render(root) {
         g.filter = `brightness(${adj.brightness}%) contrast(${adj.contrast}%) saturate(${adj.saturate}%) blur(${adj.blur}px)`;
         g.drawImage(img, crop.x * k, crop.y * k, crop.w * k, crop.h * k, 0, 0, 1920, 1080);
         g.filter = 'none'; g.fillStyle = `rgba(0,0,0,${adj.darken / 100})`; g.fillRect(0, 0, 1920, 1080);
-        return out.toDataURL('image/jpeg', 0.9);
+        return out.toDataURL('image/jpeg', 0.95);
       };
       const save = async () => {
         const rec = await call('media.saveDataURL', exportImage(), name.value || 'Fondo IA', { source: 'ai', prompt: st.prompt });

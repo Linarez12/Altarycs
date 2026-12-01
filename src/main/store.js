@@ -37,6 +37,7 @@ const DEFAULT_SETTINGS = {
     textModel: '@cf/meta/llama-3.1-8b-instruct-fast',
     imageModel: '@cf/black-forest-labs/flux-2-klein-4b',
     variants: 4,
+    quality: 'alta',               // 'normal' (1360×768, más imágenes por día) | 'alta' (1920×1088)
     workerUrl: ''
   },
   lyricSources: [

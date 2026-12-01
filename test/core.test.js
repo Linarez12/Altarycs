@@ -138,3 +138,13 @@ test('Importar PowerPoint (.pptx)', async () => {
   assert.strictEqual(p.slides[0].title, 'Bienvenidos');
   assert.match(p.slides[1].body, /Miércoles/);
 });
+
+test('Fondos web: se pide la versión de máxima calidad (Pexels, Unsplash, Pixabay, WordPress)', () => {
+  const { siteCandidates } = require('../src/main/web-quality');
+  assert.strictEqual(siteCandidates('https://images.pexels.com/photos/1/pexels-photo-1.jpeg?auto=compress&w=600', 'image')[0], 'https://images.pexels.com/photos/1/pexels-photo-1.jpeg');
+  assert.match(siteCandidates('https://videos.pexels.com/video-files/9/9-sd_640_360_30fps.mp4', 'video')[0], /9-hd_1920_1080_30fps\.mp4$/);
+  assert.match(siteCandidates('https://images.unsplash.com/photo-1?w=400&q=60', 'image')[0], /w=3840&q=90/);
+  assert.match(siteCandidates('https://cdn.pixabay.com/photo/2016/11/29/ocean-1867285_640.jpg', 'image')[0], /_1920\.jpg$/);
+  assert.match(siteCandidates('https://cdn.pixabay.com/video/2020/05/25/40130-424930032_tiny.mp4', 'video')[0], /_large\.mp4$/);
+  assert.match(siteCandidates('https://x.org/wp-content/uploads/fondo-300x200.jpg', 'image')[0], /fondo\.jpg$/);
+});

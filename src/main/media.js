@@ -6,6 +6,8 @@ const path = require('path');
 const { nativeImage } = require('electron');
 const { uid } = require('./store');
 
+const THUMB_W = 640;          // miniaturas nítidas para las vistas previas (antes 320)
+const THUMB_VERSION = 2;
 const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
 const VIDEO_EXT = ['.mp4', '.webm', '.m4v', '.mov', '.ogv'];
 const AUDIO_EXT = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac', '.opus'];
@@ -66,6 +68,7 @@ class MediaLibrary {
   async _register(item) {
     const role = item.role || (item.type === 'audio' ? 'audio' : 'background'); // 'background' | 'logo' | 'audio'
     const rec = { source: 'local', ...item, role, createdAt: Date.now() };
+    rec.thumbV = THUMB_VERSION;
     if (rec.type === 'image') rec.thumb = this._imageThumb(rec);
     else if (rec.type === 'video') rec.thumb = await this._videoThumb(rec); // puede quedar null: el renderer la genera
     this.store.upsert('media', rec);
@@ -78,21 +81,32 @@ class MediaLibrary {
       if (img.isEmpty()) return null; // p.ej. WEBP/GIF en algunas plataformas: la UI usa el original
       const size = img.getSize();
       rec.width = size.width; rec.height = size.height;
-      const t = img.resize({ width: 320, quality: 'good' });
+      // Miniatura sólo para las vistas previas del control: la proyección SIEMPRE usa el archivo original
+      const t = img.resize({ width: THUMB_W, quality: 'best' });
       const name = rec.id + '.jpg';
-      fs.writeFileSync(path.join(this.store.thumbDir, name), t.toJPEG(78));
+      fs.writeFileSync(path.join(this.store.thumbDir, name), t.toJPEG(88));
       return name;
     } catch { return null; }
   }
 
   async _videoThumb(rec) {
     try {
-      const t = await nativeImage.createThumbnailFromPath(this.pathOf(rec), { width: 320, height: 180 });
+      const t = await nativeImage.createThumbnailFromPath(this.pathOf(rec), { width: THUMB_W, height: THUMB_W * 9 / 16 });
       if (t.isEmpty()) return null;
       const name = rec.id + '.jpg';
-      fs.writeFileSync(path.join(this.store.thumbDir, name), t.toJPEG(78));
+      fs.writeFileSync(path.join(this.store.thumbDir, name), t.toJPEG(88));
       return name;
     } catch { return null; } // Linux no soporta miniaturas del sistema: lo hace el renderer
+  }
+
+  // Regenera en segundo plano las miniaturas viejas (320 px) a 640 px, sin tocar los originales
+  async upgradeThumbs() {
+    for (const m of this.store.all('media')) {
+      if (m.builtin || m.thumbV === THUMB_VERSION || !m.file) continue;
+      if (m.type === 'image') { const t = this._imageThumb(m); this.store.upsert('media', { id: m.id, thumb: t || m.thumb, thumbV: THUMB_VERSION, width: m.width, height: m.height }); }
+      else if (m.type === 'video') { const t = await this._videoThumb(m); this.store.upsert('media', { id: m.id, thumb: t || null, thumbV: THUMB_VERSION }); }
+      await new Promise(r => setTimeout(r, 30)); // no saturar el disco al arrancar
+    }
   }
 
   saveThumbFromDataURL(id, dataURL) {

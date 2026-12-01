@@ -270,4 +270,6 @@ on('data', () => { renderTopbar(); });
   S.playlistId = S.data.playlists[0]?.id || null;
   renderTopbar(); renderStatus();
   go('home');
+  // Miniaturas de videos que el sistema no pudo generar (se hacen en segundo plano)
+  setTimeout(() => import('./views/media.js').then(m => m.ensureVideoThumbs()).then(() => reloadData('media')).catch(() => {}), 15000);
 })();

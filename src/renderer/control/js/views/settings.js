@@ -91,6 +91,7 @@ export async function render(root) {
       h('div.grid2',
         field('Modelo de imagen', select(s.ai.imageModel, ai.imageModels.map(m => [m.id, m.name]), v => set({ ai: { imageModel: v } }))),
         field('Modelo de texto (mejorar descripciones)', select(s.ai.textModel, ai.textModels.map(m => [m.id, m.name]), v => set({ ai: { textModel: v } })))),
+      field('Calidad de las imágenes', select(s.ai.quality || 'alta', [['alta', 'Alta — 1920×1088 Full HD (recomendada)'], ['normal', 'Normal — 1360×768 (rinde más la cuota diaria)']], v => set({ ai: { quality: v } }))),
       h('div.row',
         btn('Guardar y probar conexión', { icon: 'check', kind: 'primary', onClick: async () => {
           if (tokenInput.value.trim()) { await call('ai.setToken', tokenInput.value.trim()); tokenInput.value = ''; }

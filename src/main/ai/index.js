@@ -144,7 +144,7 @@ function workerProvider(cfg, getToken, fetchImpl) {
     async enhance(text) { return (await call('/enhance', { text, model: cfg.textModel, system: SYSTEM_PROMPT })).prompt; },
     async generateOne(prompt, opts = {}) {
       const def = IMAGE_MODELS.find(m => m.id === opts.model) || IMAGE_MODELS[0];
-      const body = await call('/generate', { prompt, model: def.id, format: def.format, width: def.width, height: def.height, steps: def.steps, seed: opts.seed });
+      const body = await call('/generate', { prompt, model: def.id, format: def.format, width: opts.width || def.width, height: opts.height || def.height, steps: def.steps, seed: opts.seed });
       const buf = Buffer.from(body.image, 'base64');
       return { buf, mime: sniffMime(buf) };
     },
@@ -178,7 +178,9 @@ class AIService {
         const i = next++;
         const seed = Math.floor(Math.random() * 2 ** 31);
         try {
-          const r = await p.generateOne(prompt + VARIANT_HINTS[i % VARIANT_HINTS.length], { model: model || cfg.imageModel, seed });
+          // Calidad alta: 1920×1088 (16:9 Full HD) en lugar de 1360×768; usa más cuota diaria
+        const hq = cfg.quality === 'alta' ? { width: 1920, height: 1088 } : {};
+        const r = await p.generateOne(prompt + VARIANT_HINTS[i % VARIANT_HINTS.length], { model: model || cfg.imageModel, seed, ...hq });
           results[i] = { ok: true, seed, mime: r.mime, dataURL: `data:${r.mime};base64,${r.buf.toString('base64')}` };
         } catch (e) { results[i] = { ok: false, error: e.message }; }
         onProgress?.(++done, n);

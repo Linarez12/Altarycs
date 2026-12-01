@@ -13,9 +13,9 @@ export async function ensureVideoThumbs() {
       await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
       v.currentTime = Math.min(1, (v.duration || 2) / 3);
       await new Promise(res => { v.onseeked = res; setTimeout(res, 3000); });
-      const c = document.createElement('canvas'); c.width = 320; c.height = 180;
-      c.getContext('2d').drawImage(v, 0, 0, 320, 180);
-      await call('media.saveThumb', m.id, c.toDataURL('image/jpeg', 0.78));
+      const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+      c.getContext('2d').drawImage(v, 0, 0, 640, 360);
+      await call('media.saveThumb', m.id, c.toDataURL('image/jpeg', 0.86));
       v.removeAttribute('src'); v.load();
     } catch {}
   }

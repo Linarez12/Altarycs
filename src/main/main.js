@@ -176,7 +176,12 @@ function openWeb(url, mode) {
     wc.setWindowOpenHandler(({ url }) => { wc.loadURL(url); return { action: 'deny' }; });
     wc.on('context-menu', (_e, p) => {
       const items = [];
-      if ((p.mediaType === 'image' || p.mediaType === 'video') && p.srcURL) items.push({ label: '➕ Agregar a mis fondos de Altarycs', click: () => wc.downloadURL(p.srcURL) });
+      if ((p.mediaType === 'image' || p.mediaType === 'video') && p.srcURL) items.push({ label: '➕ Agregar a mis fondos de Altarycs (máxima calidad)', click: async () => {
+        notify('toast', { type: 'info', text: 'Buscando la versión de mayor calidad…' });
+        const { bestMediaURL } = require('./web-quality');
+        const best = await bestMediaURL({ wc, ses: session.fromPartition('persist:web'), params: p }).catch(() => ({ url: p.srcURL }));
+        wc.downloadURL(best.url, { headers: { Referer: wc.getURL() } });
+      } });
       if (p.selectionText) items.push({ label: '🎵 Importar texto seleccionado como canción', click: () => sendLyrics({ title: wc.getTitle(), text: p.selectionText, url: wc.getURL() }) });
       items.push({ label: '← Atrás', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() });
       items.push({ label: 'Recargar', click: () => wc.reload() });
@@ -189,7 +194,9 @@ function openWeb(url, mode) {
         if (state !== 'completed') return;
         try {
           const rec = await media.importFile(tmp, { source: 'web', name: item.getFilename().replace(/\.[^.]+$/, '') });
-          notify('toast', { type: 'ok', text: `Fondo agregado: ${rec.name}` });
+          const low = rec.type === 'image' && rec.width && rec.width < 1280;
+          notify('toast', low ? { type: 'error', text: `Fondo agregado, pero es de baja resolución (${rec.width}×${rec.height}). Probá con el botón "Descargar" del sitio.` }
+            : { type: 'ok', text: `Fondo agregado: ${rec.name}${rec.width ? ` (${rec.width}×${rec.height})` : ''}` });
           notify('store', 'media');
         } catch (e) { notify('toast', { type: 'error', text: e.message }); }
         finally { try { fs.unlinkSync(tmp); } catch {} }
@@ -543,6 +550,7 @@ app.whenReady().then(() => {
   applyRemote();
   if (process.env.ALTARYCS_SMOKE) require('./smoke').run({ win, api, live, store, createOutput, toggleOutput, dir: process.env.ALTARYCS_SMOKE });
   setTimeout(() => { try { backups.autoDaily(); } catch (e) { console.error('Respaldo automático:', e.message); } }, 8000);
+  setTimeout(() => media.upgradeThumbs().then(() => notify('store', 'media')).catch(() => {}), 12000);
   // Vencimiento de alertas temporizadas (el temporizador lo dibuja cada ventana con su propio reloj).
   setInterval(() => {
     const s = live.state;
