@@ -30,6 +30,117 @@ const MAX_TEXT_ENTRY = 300 * 1024 * 1024;   // archivos de datos que se leen a m
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 const cleanMulti = s => String(s ?? '').replace(/\r/g, '').replace(/ /g, ' ').replace(/[ \t]+$/gm, '').trim();
 
+// ---------- Cifrado de Holyrics 2.x ----------
+// Holyrics cifra sus datos con AES-128-CBC (IV fijo "AAAA…"); la clave son los primeros 16 caracteres
+// del SHA-256 (hex en mayúsculas) de una frase fija según el tipo de archivo:
+//   • canciones de files/database.db (texto base64) -> objeto Java "Music"
+//   • Biblias .bib                                   -> JSON comprimido con zlib
+//   • configuraciones .hly (equipo, historial…)      -> objetos Java
+const crypto = require('crypto');
+const HL_KEYS = { obj: '$%#@keyOBJ*&¨123', bib: '$%#@keyOBJ*&¨bib', file: '&p4ssS3sp' };
+const HL_IV = Buffer.from('AAAAAAAAAAAAAAAA');
+const hlKeyCache = new Map();
+function hlKey(name) {
+  if (!hlKeyCache.has(name)) hlKeyCache.set(name, Buffer.from(crypto.createHash('sha256').update(HL_KEYS[name], 'utf8').digest('hex').toUpperCase().slice(0, 16), 'utf8'));
+  return hlKeyCache.get(name);
+}
+function hlDecrypt(buf, name, { partial = false } = {}) {
+  const d = crypto.createDecipheriv('aes-128-cbc', hlKey(name), HL_IV);
+  if (partial) { d.setAutoPadding(false); return d.update(buf.subarray(0, buf.length - (buf.length % 16))); }
+  return Buffer.concat([d.update(buf), d.final()]);
+}
+// Prueba las claves conocidas; devuelve { buf, key, type } si el resultado tiene sentido
+function hlTryDecrypt(buf, keys = ['obj', 'file', 'bib']) {
+  if (!buf || buf.length < 16 || buf.length % 16) return null;
+  for (const k of keys) {
+    try {
+      const head = hlDecrypt(buf.subarray(0, 32), k, { partial: true });
+      const isJava = head[0] === 0xac && head[1] === 0xed;
+      const isZlib = head[0] === 0x78 && [0x01, 0x5e, 0x9c, 0xda].includes(head[1]);
+      if (!isJava && !isZlib) continue;
+      const out = hlDecrypt(buf, k);
+      return { buf: isZlib ? zlib.inflateSync(out) : out, key: k, type: isJava ? 'java' : 'zlib' };
+    } catch {}
+  }
+  return null;
+}
+// Valor de texto en base64 (columna "music" de database.db)
+function hlDecodeB64(v) {
+  if (typeof v !== 'string' || v.length < 24 || !/^[A-Za-z0-9+/=\r\n]+$/.test(v)) return null;
+  return hlTryDecrypt(Buffer.from(v, 'base64'), ['obj', 'file']);
+}
+// Sólo la cabecera de una Biblia .bib: nombre, idioma y abreviatura (sin descomprimir todo)
+function hlBibMeta(head) {
+  try {
+    const dec = hlDecrypt(head, 'bib', { partial: true });
+    if (dec[0] !== 0x78) return null;
+    const txt = zlib.inflateSync(dec, { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString('utf8').slice(0, 4000);
+    const pick = k => { const m = new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(txt); if (!m) return ''; try { return JSON.parse(`"${m[1]}"`); } catch { return m[1]; } };
+    return { version: pick('version'), language: pick('language'), abbrev: pick('abbrev') };
+  } catch { return null; }
+}
+const LANGS = { 'español': 'es', espanol: 'es', spanish: 'es', english: 'en', 'inglés': 'en', 'português': 'pt', portugues: 'pt', portuguese: 'pt', 'українська': 'uk', ukrainian: 'uk' };
+function langOf(language, abbrev) {
+  const l = LANGS[String(language || '').toLowerCase().trim()];
+  if (l) return l;
+  const m = /^([a-z]{2})[_-]/i.exec(abbrev || '');
+  return m ? m[1].toLowerCase() : 'es';
+}
+// Biblia .bib completa -> { name, abbr, lang, books[66][cap][vers] }
+function bibleFromHolyricsBib(buf, fallbackName = '') {
+  const dec = hlTryDecrypt(buf, ['bib']);
+  if (!dec) throw new Error('no se pudo descifrar');
+  const j = JSON.parse(dec.buf.toString('utf8').replace(/^﻿/, ''));
+  const verses = Array.isArray(j.verses) ? j.verses : [];
+  if (!verses.length) throw new Error('Biblia sin versículos');
+  const books = [];
+  for (const v of verses) {
+    const b = Number(v.book) - 1, c = Number(v.chapter) - 1, n = Number(v.verse) - 1;
+    if (!(b >= 0 && b < 66 && c >= 0 && n >= 0)) continue;
+    const ch = ((books[b] = books[b] || [])[c] = books[b][c] || []);
+    ch[n] = stripStyled(v.content ?? v.text ?? '');
+  }
+  const abbrev = String(j.abbrev || fallbackName || '');
+  const short = (abbrev.split(/[_-]/).pop() || abbrev).toUpperCase().slice(0, 10);
+  return { name: clean(j.version) || short || 'Biblia de Holyrics', abbr: short, lang: langOf(j.language, abbrev), books };
+}
+// Long de Java ({low, high}) -> texto
+function javaLong(v) {
+  if (v == null) return undefined;
+  if (typeof v === 'object' && 'low' in v && 'high' in v) return ((BigInt(v.high) << 32n) | BigInt(v.low >>> 0)).toString();
+  if (typeof v === 'object' && 'value' in v) return javaLong(v.value);
+  return String(v);
+}
+const javaNum = v => (v && typeof v === 'object' && 'value' in v ? Number(v.value) : Number(v));
+
+// Letra en texto plano donde Holyrics repite estrofas completas: agrupa las repetidas
+// (la más repetida se vuelve "Coro") y arma el orden de presentación.
+function collapseRepeats(secs) {
+  const keyOf = s => String(s.text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const AUTO = /^Verso \d+$/;
+  const groups = new Map(); const seq = [];
+  for (const s of secs) {
+    const k = keyOf(s) + '|' + (s.translation || '');
+    if (!groups.has(k)) groups.set(k, { sec: { ...s }, count: 0, auto: AUTO.test(s.label) });
+    const g = groups.get(k);
+    g.count++;
+    if (g.auto && !AUTO.test(s.label)) { g.sec.label = s.label; g.auto = false; }
+    seq.push(g);
+  }
+  const list = [...groups.values()];
+  if (list.length === secs.length) return { sections: secs, order: null, seq: secs.map(s => s.label) };
+  if (!list.some(g => !g.auto && /^coro/i.test(g.sec.label))) {
+    const max = Math.max(0, ...list.filter(g => g.auto).map(g => g.count));
+    if (max >= 2) { const g = list.find(x => x.auto && x.count === max); g.sec.label = 'Coro'; g.auto = false; }
+  }
+  let v = 0;
+  for (const g of list) if (g.auto) g.sec.label = `Verso ${++v}`;
+  const used = new Set();
+  for (const g of list) { const base = g.sec.label; let l = base, n = 2; while (used.has(l.toLowerCase())) l = `${base} ${n++}`; g.sec.label = l; used.add(l.toLowerCase()); }
+  const labels = seq.map(g => g.sec.label);
+  return { sections: list.map(g => g.sec), order: labels, seq: labels };
+}
+
 // ---------- Detección por contenido ----------
 function sniff(buf, name = '') {
   if (!buf || buf.length < 2) return 'empty';
@@ -154,7 +265,18 @@ function songFromAny(o) {
     if (!txt.trim()) return null;
     const blocks = stripStyled(txt).split(/\n\s*\n/);
     head = readHeader(blocks[0]);
-    sections = parseLyrics(head ? blocks.slice(1).join('\n\n') : blocks.join('\n\n'));
+    const collapsed = collapseRepeats(parseLyrics(head ? blocks.slice(1).join('\n\n') : blocks.join('\n\n')));
+    sections = collapsed.sections;
+    order = collapsed.order;
+    // Orden propio de Holyrics (lista de números de estrofa), si la canción lo trae
+    const ordList = Array.isArray(o.order) ? o.order : Array.isArray(o.order?.list) ? o.order.list : null;
+    if (ordList && ordList.length) {
+      const nums = ordList.map(javaNum).filter(n => Number.isFinite(n));
+      const base = nums.length && Math.min(...nums) === 0 ? 0 : 1;
+      const mapped = nums.map(n => collapsed.seq[n - base]).filter(Boolean);
+      if (mapped.length >= 2) order = mapped;
+    }
+    if (order && order.length < 2) order = null;
   }
   const title = clean(head?.title) || clean(title0);
   if (!title || !sections.length) return null;
@@ -173,7 +295,7 @@ function songFromAny(o) {
     tags: ['holyrics', ...tags],
     order: order || undefined,
     sections,
-    holyricsId: o.id != null ? String(o.id) : undefined
+    holyricsId: o.id != null ? javaLong(o.id) : undefined
   };
 }
 
@@ -274,7 +396,7 @@ class HolyricsImporter {
     this.reset();
     for (const p of paths) await this._visitPath(p);
     const seen = new Set();
-    this.result.songs = this.result.songs.filter(s => { const k = norm(s.title) + '|' + norm(s.artist); if (seen.has(k)) return false; seen.add(k); return true; });
+    this.result.songs = this.result.songs.filter(s => { const k = s.holyricsId ? 'id:' + s.holyricsId : norm(s.title) + '|' + norm(s.artist); if (seen.has(k)) return false; seen.add(k); return true; });
     return this.summary();
   }
 
@@ -293,7 +415,7 @@ class HolyricsImporter {
       mediaAudios: r.media.filter(m => m.kind === 'audio').length,
       videoBytes: r.media.filter(m => m.kind === 'video').reduce((a, m) => a + (m.size || 0), 0),
       internal: r.internal, dupMedia: r.dupMedia,
-      holyricsBibles: r.holyricsBibles.map(b => b.name),
+      holyricsBibles: [...r.holyricsBibles].sort((a, b) => (a.lang === 'es' ? 0 : 1) - (b.lang === 'es' ? 0 : 1) || String(a.lang).localeCompare(b.lang) || String(a.name).localeCompare(b.name, 'es')).map(b => ({ key: b.key, name: b.name, lang: b.lang, abbr: (String(b.abbrev || b.file).split(/[_-]/).pop() || '').toUpperCase(), size: b.size })),
       canSample: r.samples.length > 0,
       unknown: r.unknown.slice(0, 200), unknownCount: r.unknown.length,
       warnings: r.warnings.slice(0, 200),
@@ -318,6 +440,15 @@ class HolyricsImporter {
     if (key && this._mediaKeys.has(key)) { this.result.dupMedia++; return; }
     if (key) this._mediaKeys.add(key);
     this.result.media.push(m);
+  }
+
+  // Una entrada por versión (abbrev): si hay copias, se queda la más grande (más completa)
+  _addHolyricsBible(b) {
+    const key = (b.abbrev || b.file || b.version).toLowerCase();
+    const list = this.result.holyricsBibles;
+    const i = list.findIndex(x => x.key === key);
+    const item = { ...b, key, name: b.version || b.file, lang: langOf(b.language, b.abbrev || b.file) };
+    if (i < 0) list.push(item); else if ((b.size || 0) > (list[i].size || 0)) list[i] = item;
   }
 
   async _visitPath(p) {
@@ -349,11 +480,16 @@ class HolyricsImporter {
             if (/(^|\/)files\/(database\.db|[^/]+\.hly|default\/[^/]+|dictionary\/settings\.sc)$/i.test(fname) && entry.uncompressedSize < 40 * 1024 * 1024 && !/thumbCache/i.test(fname))
               this.result.samples.push({ zipFile: file, entry: fname, size: entry.uncompressedSize });
             if (isInternal(fname)) { this.result.internal++; this.result.internalBytes += entry.uncompressedSize; return zip.readEntry(); }
-            // Biblias en el formato propio de Holyrics (.bib): se anotan (formato aún no publicado)
+            // Biblias en el formato propio de Holyrics (.bib, cifradas): sólo se lee la cabecera ahora;
+            // el texto completo se descifra al importar, una por una (poca RAM)
             if (/\.bib2?$/i.test(fname)) {
-              const nm = path.basename(fname).replace(/\.bib2?$/i, '');
-              if (!this.result.holyricsBibles.some(b => b.name === nm)) { this.result.holyricsBibles.push({ name: nm, entry: fname, zipFile: file, size: entry.uncompressedSize }); if (/rv1960|nvi|ntv|lbla/i.test(nm) && !this.result.samples.some(x => /\.bib/.test(x.entry))) this.result.samples.push({ zipFile: file, entry: fname, size: entry.uncompressedSize }); }
-              this.log(fname, entry.uncompressedSize, 'biblia-holyrics'); return zip.readEntry();
+              const head = await new Promise((res, rej) => zip.openReadStream(entry, (e, s) => { if (e) return rej(e); let got = Buffer.alloc(0); s.on('data', c => { got = Buffer.concat([got, c]); if (got.length >= 8192) { s.destroy(); res(got); } }); s.on('end', () => res(got)); s.on('error', () => res(got)); }));
+              const meta = hlBibMeta(head);
+              const fileBase = path.basename(fname).replace(/\.bib2?$/i, '');
+              if (meta) this._addHolyricsBible({ ...meta, file: fileBase, zipFile: file, entry: fname, size: entry.uncompressedSize });
+              this.log(fname, entry.uncompressedSize, meta ? 'biblia-holyrics' : 'biblia-holyrics?', meta ? `${meta.version} (${meta.language})` : 'no se pudo leer');
+              if (!meta) this.result.unknown.push(`${fname} (Biblia de Holyrics ilegible)`);
+              return zip.readEntry();
             }
             if (k) { this.log(fname, entry.uncompressedSize, k); this._addMedia({ kind: k, name: path.basename(fname), zipFile: file, zipEntry: fname, size: entry.uncompressedSize }, `${entry.crc32}:${entry.uncompressedSize}`); return zip.readEntry(); }
             // Medios sin extensión conocida (p. ej. my-images/123.arquivo): mirar los primeros bytes
@@ -443,6 +579,24 @@ class HolyricsImporter {
 
   // Archivos con formato propio: probar descomprimir / otras codificaciones antes de rendirse
   async _tryDecoded(buf, name, depth) {
+    const hd = hlTryDecrypt(buf);
+    if (hd) {
+      if (hd.type === 'zlib') {
+        const txt = hd.buf.subarray(0, 4000).toString('utf8');
+        if (/"verses"\s*:|"books"\s*:/.test(txt) || /\.bib2?$/i.test(name)) {
+          const meta = hlBibMeta(buf.subarray(0, 8192)) || {};
+          this._addHolyricsBible({ ...meta, file: path.basename(name).replace(/\.[^.]+$/, ''), buffer: buf, size: buf.length });
+          this.log(name, buf.length, 'biblia-holyrics', meta.version || ''); return;
+        }
+        return this._visitBuffer(hd.buf, name + '#holyrics', depth + 1, true);
+      }
+      // Java: canciones sueltas o configuraciones de Holyrics (equipo, historial, temas…)
+      try {
+        const { songs } = fromJava(hd.buf);
+        if (songs.length) { this.result.songs.push(...songs); this.log(name, buf.length, 'java (holyrics)', `${songs.length} canciones`); return; }
+      } catch {}
+      this.log(name, buf.length, 'config-holyrics', 'configuración interna (no hace falta)'); this.result.internal++; return;
+    }
     for (const v of tryDecodeVariants(buf)) {
       const t = sniff(v.buf, name);
       if (['json', 'java', 'sqlite', 'zip', 'xml', 'tar'].includes(t)) {
@@ -512,6 +666,7 @@ class HolyricsImporter {
     try {
       const tables = db.exec("SELECT name FROM sqlite_master WHERE type='table'")[0]?.values.map(v => v[0]) || [];
       for (const t of tables) {
+        if (/^archived_/i.test(t)) { const c = db.exec(`SELECT COUNT(*) FROM "${t}"`)[0]?.values[0][0] || 0; if (c) this.result.warnings.push(`${c} canciones archivadas en Holyrics no se importan (${t}).`); continue; }
         const colsRes = db.exec(`PRAGMA table_info("${t.replace(/"/g, '""')}")`)[0];
         const cols = colsRes ? colsRes.values.map(v => String(v[1])) : [];
         const count = db.exec(`SELECT COUNT(*) FROM "${t}"`)[0]?.values[0][0] ?? '?';
@@ -551,10 +706,14 @@ class HolyricsImporter {
           }
           // JSON guardado en cualquier columna (almacenes clave/valor)
           if (!song) for (const v of row) {
+            // Holyrics 2.x: objeto Java cifrado y en base64 (tabla music de files/database.db)
+            const hd = typeof v === 'string' ? hlDecodeB64(v) : null;
+            if (hd && hd.type === 'java') { try { const r = fromJava(hd.buf); if (r.songs[0]) { song = r.songs[0]; break; } } catch {} continue; }
             if (typeof v === 'string' && v.length > 20 && /^\s*\{/.test(v)) { try { const j = JSON.parse(v); if (looksLikeSong(j)) { song = songFromAny(j); break; } } catch {} }
             else if (v instanceof Uint8Array && v.length > 16) {
               // BLOB: puede ser Java, JSON comprimido, etc.
-              const cands = [{ buf: Buffer.from(v) }, ...tryDecodeVariants(Buffer.from(v))];
+              const hb = hlTryDecrypt(Buffer.from(v), ['obj', 'file']);
+              const cands = [...(hb ? [{ buf: hb.buf }] : []), { buf: Buffer.from(v) }, ...tryDecodeVariants(Buffer.from(v))];
               for (const c of cands) {
                 const tt = sniff(c.buf);
                 try {
@@ -574,7 +733,7 @@ class HolyricsImporter {
   }
 
   // ---------- Importar ----------
-  async commit({ store, media, bibles, mode = 'skip', importMedia = true, importVideos = true, importPlaylists = true, importBibles = true, group = 'Holyrics', onProgress } = {}) {
+  async commit({ store, media, bibles, mode = 'skip', importMedia = true, importVideos = true, importPlaylists = true, importBibles = true, holyricsBibles = null, group = 'Holyrics', onProgress } = {}) {
     const r = this.result;
     const report = { songsImported: 0, songsSkipped: 0, songsReplaced: 0, playlistsImported: 0, biblesImported: 0, mediaImported: 0, mediaFailed: 0, missingInPlaylists: 0, warnings: [...r.warnings] };
     const index = new Map(store.all('songs').map(s => [norm(s.title) + '|' + norm(s.artist), s]));
@@ -599,6 +758,28 @@ class HolyricsImporter {
     if (importBibles && bibles) for (const b of r.bibles) {
       try { bibles.importParsed(b.books, { name: b.name + ' (Holyrics)', abbr: b.name.slice(0, 8).toUpperCase() }); report.biblesImported++; }
       catch (e) { report.warnings.push(`Biblia no importada (${b.name}): ${e.message}`); }
+    }
+    // Biblias .bib de Holyrics: se descifran una por una al importar
+    const wanted = holyricsBibles ? new Set(holyricsBibles) : null;
+    const hbList = r.holyricsBibles.filter(b => wanted ? wanted.has(b.key) : b.lang === 'es');
+    if (importBibles && bibles && hbList.length) {
+      const zipsB = new Map();
+      const existing = new Set(bibles.list().map(b => norm(b.name)));
+      let n = 0;
+      for (const b of hbList) {
+        onProgress?.(++n, hbList.length, `Biblia ${b.name}`);
+        try {
+          let buf = b.buffer;
+          if (!buf && b.path) buf = fs.readFileSync(b.path);
+          if (!buf) { const st = await this._zipStream(zipsB, b.zipFile, b.entry); const chunks = []; for await (const c of st) chunks.push(c); buf = Buffer.concat(chunks); }
+          const bib = bibleFromHolyricsBib(buf, b.file);
+          if (existing.has(norm(bib.name))) { report.warnings.push(`Biblia ya existente, no se duplicó: ${bib.name}`); continue; }
+          bibles.importParsed(bib.books, { name: bib.name, abbr: bib.abbr, lang: bib.lang });
+          existing.add(norm(bib.name));
+          report.biblesImported++;
+        } catch (e) { report.warnings.push(`Biblia no importada (${b.name}): ${e.message}`); }
+      }
+      for (const z of zipsB.values()) z.close();
     }
     if (importMedia) {
       const zips = new Map();
@@ -656,4 +837,4 @@ class HolyricsImporter {
   }
 }
 
-module.exports = { HolyricsImporter, songFromHolyrics, songFromAny, songFromTxt, fromJava, isHolyricsJson, sniff, stripStyled };
+module.exports = { HolyricsImporter, songFromHolyrics, songFromAny, songFromTxt, fromJava, isHolyricsJson, sniff, stripStyled, hlTryDecrypt, hlDecodeB64, bibleFromHolyricsBib, collapseRepeats };

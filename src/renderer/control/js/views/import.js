@@ -3,7 +3,7 @@
 import { S, call, h, icon, btn, toast, reloadData, api } from '../core.js';
 
 export async function render(root) {
-  const st = { step: 1, paths: [], summary: null, report: null, mode: 'skip', importMedia: true, importVideos: true, importPlaylists: true, importBibles: true, busy: false, progress: '' };
+  const st = { step: 1, paths: [], summary: null, report: null, mode: 'skip', importMedia: true, importVideos: true, importPlaylists: true, importBibles: true, hb: null, busy: false, progress: '' };
   const stepsEl = h('div.steps');
   const main = h('div.panel-body');
 
@@ -21,7 +21,7 @@ export async function render(root) {
 
   async function analyze() {
     st.busy = true; renderAll();
-    try { st.summary = await call('holyrics.analyze', st.paths); }
+    try { st.summary = await call('holyrics.analyze', st.paths); st.hb = new Set((st.summary.holyricsBibles || []).filter(b => b.lang === 'es').map(b => b.key)); }
     catch (e) { toast('Error al analizar: ' + e.message, 'error'); st.step = 1; }
     st.busy = false; renderAll();
   }
@@ -29,8 +29,8 @@ export async function render(root) {
   async function commit() {
     st.busy = true; st.step = 3; renderAll();
     try {
-      const off = api.on('import:progress', p => { st.progress = `Copiando medios ${p.done} de ${p.total}…`; const el = document.getElementById('imp-prog'); if (el) el.textContent = st.progress; });
-      try { st.report = await call('holyrics.commit', { mode: st.mode, importMedia: st.importMedia, importVideos: st.importVideos, importPlaylists: st.importPlaylists, importBibles: st.importBibles }); } finally { off(); }
+      const off = api.on('import:progress', p => { st.progress = p.label ? `${p.label} (${p.done} de ${p.total})…` : `Copiando medios ${p.done} de ${p.total}…`; const el = document.getElementById('imp-prog'); if (el) el.textContent = st.progress; });
+      try { st.report = await call('holyrics.commit', { mode: st.mode, importMedia: st.importMedia, importVideos: st.importVideos, importPlaylists: st.importPlaylists, importBibles: st.importBibles, holyricsBibles: [...(st.hb || [])] }); } finally { off(); }
       st.step = 4; await reloadData('all');
     } catch (e) { toast('Error al importar: ' + e.message, 'error'); st.step = 2; }
     st.busy = false; renderAll();
@@ -66,20 +66,28 @@ export async function render(root) {
         h('p.small.muted', (s.containers?.length ? s.containers : st.paths.map(p => p.split(/[\\/]/).pop())).join(', ')),
         h('div.grid2',
           h('div.card', row('Archivos revisados', s.files, 'folder'), row('Canciones detectadas', s.songs, 'music'), row('Ya existen en Altarycs', s.duplicates, 'copy'),
-            row('Listas de reproducción', s.playlists, 'list'), row('Biblias', s.bibles.length ? s.bibles.map(b => `${b.name} (${b.books} libros)`).join(', ') : 0, 'book'),
+            row('Listas de reproducción', s.playlists, 'list'), row('Biblias', (s.bibles.length + (s.holyricsBibles?.length || 0)) || 0, 'book'),
             row('Imágenes', s.mediaImages, 'image'), row('Videos', s.mediaVideos, 'play'), row('Audios', s.mediaAudios, 'music')),
           h('div.card',
             h('label.field', h('span', 'Si una canción ya existe'), modeSel),
             h('label.check', h('input', { type: 'checkbox', checked: st.importMedia, onchange: e => st.importMedia = e.target.checked }), 'Importar imágenes, videos y audios'),
             s.mediaVideos ? h('label.check', h('input', { type: 'checkbox', checked: st.importVideos, onchange: e => st.importVideos = e.target.checked }), `Incluir los ${s.mediaVideos} videos (${(s.videoBytes / 1073741824).toFixed(1)} GB — necesita ese espacio libre en disco)`) : null,
-            h('label.check', h('input', { type: 'checkbox', checked: st.importBibles, onchange: e => st.importBibles = e.target.checked }), 'Importar Biblias encontradas'),
+            (s.bibles.length || s.holyricsBibles?.length) ? h('label.check', h('input', { type: 'checkbox', checked: st.importBibles, onchange: e => { st.importBibles = e.target.checked; renderAll(); } }), 'Importar Biblias encontradas') : null,
             h('label.check', h('input', { type: 'checkbox', checked: st.importPlaylists, onchange: e => st.importPlaylists = e.target.checked }), 'Importar listas de reproducción'),
             h('p.hint', 'Se creará un respaldo automático de Altarycs antes de modificar algo.'))),
         s.internal ? h('p.small.muted', `Se omitieron ${s.internal} archivos internos de Holyrics (cachés, copias de recuperación, el propio programa y plugins)${s.dupMedia ? ` y ${s.dupMedia} imágenes/videos duplicados` : ''}. No hacen falta en Altarycs.`) : null,
-        (s.holyricsBibles?.length || !s.songs) ? h('div.card', { style: { marginTop: '12px', borderColor: 'var(--accent)' } },
+        s.holyricsBibles?.length && st.importBibles ? h('div.card', { style: { marginTop: '12px' } },
+          h('h3', icon('book', 16), `Biblias de Holyrics (${s.holyricsBibles.length})`),
+          h('p.small.muted', 'Elegí cuáles traer. Cada una ocupa unos 4 MB. Las que ya tengas en Altarycs con el mismo nombre no se duplican.'),
+          h('div.row', { style: { gap: '6px', flexWrap: 'wrap', marginBottom: '6px' } },
+            btn('Solo español', { onClick: () => { st.hb = new Set(s.holyricsBibles.filter(b => b.lang === 'es').map(b => b.key)); renderAll(); } }),
+            btn('Todas', { onClick: () => { st.hb = new Set(s.holyricsBibles.map(b => b.key)); renderAll(); } }),
+            btn('Ninguna', { onClick: () => { st.hb = new Set(); renderAll(); } })),
+          h('div.hb-grid', s.holyricsBibles.map(b => h('label.check', h('input', { type: 'checkbox', checked: st.hb?.has(b.key), onchange: e => { e.target.checked ? st.hb.add(b.key) : st.hb.delete(b.key); renderAll(); } }),
+            h('span', h('b', b.abbr || b.key), ' ', b.name, h('small.muted', ` · ${b.lang.toUpperCase()}`)))))) : null,
+        !s.songs ? h('div.card', { style: { marginTop: '12px', borderColor: 'var(--accent)' } },
           h('h3', icon('help', 16), 'Ayudanos a leer el resto de tu respaldo'),
-          !s.songs ? h('p.small', 'Esta versión de Holyrics guarda las canciones en un formato interno propio (por ejemplo files/database.db y archivos .hly) que todavía no está documentado.') : null,
-          s.holyricsBibles?.length ? h('p.small', `Biblias de Holyrics encontradas (formato .bib propio): ${s.holyricsBibles.join(', ')}.`) : null,
+          h('p.small', 'No se encontraron canciones en este respaldo. Si tu Holyrics es de otra versión, guardá un ZIP de muestra para revisarlo.'),
           h('p.small', 'Guardá un ZIP de muestra (unos pocos MB: la base de datos, las configuraciones y una Biblia; sin videos) y envialo para agregar la compatibilidad. Mientras tanto podés exportar tus canciones desde Holyrics con "Canciones → Exportar → Holyrics File JSON", que Altarycs ya lee completo.'),
           h('div.row', btn('Guardar ZIP de muestra…', { icon: 'download', kind: 'primary', disabled: !s.canSample, onClick: async () => { const r = await call('holyrics.samples'); if (r) toast(`Muestra guardada (${r.files} archivos, ${(r.size / 1048576).toFixed(1)} MB)`, 'ok', 6000); } }))) : null,
         s.sample.length ? h('div.card', { style: { marginTop: '12px' } }, h('h3', 'Muestra'), h('div.list', s.sample.map(x => h('div.li', icon('music', 14), h('div.t', h('b', x.title), h('small', `${x.artist || '—'} · ${x.sections} secciones`)))))) : null,
@@ -90,7 +98,7 @@ export async function render(root) {
         h('div.row', { style: { marginTop: '14px' } },
           btn('Volver', { icon: 'left', onClick: () => { st.step = 1; renderAll(); } }),
           btn('Guardar diagnóstico…', { icon: 'download', title: 'Lista de todo lo que hay dentro del respaldo (útil si algo no se reconoce)', onClick: async () => { const f = await call('holyrics.diagnostic'); if (f) toast('Diagnóstico guardado: ' + f, 'ok'); } }),
-          btn(`Importar ${s.songs} canciones${st.importMedia && s.media ? ` y ${s.media} medios` : ''}`, { icon: 'import', kind: 'primary', disabled: !s.songs && !s.media && !s.playlists && !s.bibles.length, onClick: async () => { await call('backup.create', { label: 'antes-de-importar' }); commit(); } })));
+          btn(`Importar ${s.songs} canciones${st.importBibles && st.hb?.size ? `, ${st.hb.size} Biblia${st.hb.size > 1 ? 's' : ''}` : ''}${st.importMedia && s.media ? ` y ${s.media} medios` : ''}`, { icon: 'import', kind: 'primary', disabled: !s.songs && !s.media && !s.playlists && !s.bibles.length && !st.hb?.size, onClick: async () => { await call('backup.create', { label: 'antes-de-importar' }); commit(); } })));
     } else if (st.step === 3) {
       add(h('div.row', h('div.spinner'), h('span', 'Importando… no cierres el programa.'), h('span.small.muted#imp-prog', st.progress)));
     } else {

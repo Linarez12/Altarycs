@@ -260,3 +260,5 @@ table.report tr:hover td { background: var(--panel2); }
 .anim-fx .check { margin: 0; font-weight: 600; font-size: 13px; }
 .anim-prog { height: 8px; border-radius: 4px; background: var(--panel3); overflow: hidden; display: none; margin-top: 8px; }
 .anim-prog.on { display: block; } .anim-prog > div { height: 100%; width: 0; background: linear-gradient(90deg, #7c3aed, var(--accent)); transition: width .3s; }
+.hb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 12px; max-height: 240px; overflow: auto; }
+.hb-grid .check small { margin-left: 4px; }

@@ -433,7 +433,7 @@ const api = {
     return r.canceled ? [] : r.filePaths;
   },
   'holyrics.analyze': async paths => { const r = await holyrics.analyze(paths); return holyrics.summary(store.all('songs')) || r; },
-  'holyrics.commit': async opts => { const r = await holyrics.commit({ store, media, bibles, ...opts, onProgress: (d, n) => win.control?.webContents.send('import:progress', { done: d, total: n }) }); notify('store', 'all'); return r; },
+  'holyrics.commit': async opts => { const r = await holyrics.commit({ store, media, bibles, ...opts, onProgress: (d, n, label) => win.control?.webContents.send('import:progress', { done: d, total: n, label }) }); notify('store', 'all'); return r; },
   'holyrics.samples': async () => {
     const r = await dialog.showSaveDialog(win.control, { defaultPath: 'muestras-holyrics-para-altarycs.zip', filters: [{ name: 'ZIP', extensions: ['zip'] }] });
     if (r.canceled) return null;

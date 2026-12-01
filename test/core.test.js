@@ -163,9 +163,37 @@ test('Holyrics .hbac real (v2.30): omite internos, detecta .arquivo, evita dupli
   assert.strictEqual(s.mediaImages, 1, 'la misma imagen en dos carpetas cuenta una vez');
   assert.strictEqual(s.dupMedia, 1);
   assert.ok(s.internal >= 3);
-  assert.deepStrictEqual(s.holyricsBibles, ['es_rv1960']);
+  assert.ok(s.unknown.some(u => /es_rv1960\.bib .*ilegible/.test(u)), 'un .bib que no se puede descifrar se reporta');
   assert.ok(s.canSample);
   assert.match(imp.diagnostic(), /database\.db › music \(1 filas\): id:number, data:blob/);
   const out = path.join(require('os').tmpdir(), 'muestras-test.zip');
   assert.ok(await imp.exportSamples(out) >= 3);
+});
+
+test('Holyrics 2.x cifrado: canciones de database.db, Biblias .bib y configuraciones .hly', async () => {
+  const os = require('os'), fs = require('fs');
+  const imp = new HolyricsImporter();
+  const s = await imp.analyze([path.join(__dirname, 'fixtures', 'respaldo-cifrado-v2.hbac')]);
+  assert.strictEqual(s.songs, 2, 'la canción vacía se descarta y la archivada no entra');
+  assert.ok(s.warnings.some(w => /archivadas/.test(w)));
+  assert.strictEqual(s.unknownCount, 0, 'el .hly cifrado se reconoce como configuración interna');
+  const a = imp.result.songs.find(x => x.title === 'Canción de prueba');
+  assert.deepStrictEqual(a.sections.map(x => x.label), ['Verso 1', 'Coro', 'Verso 2']);
+  assert.deepStrictEqual(a.order, ['Verso 1', 'Coro', 'Verso 2', 'Coro']);
+  assert.strictEqual(a.artist, 'Grupo Altarycs');
+  assert.strictEqual(a.holyricsId, '1700000000001');
+  const b = imp.result.songs.find(x => x.title === 'Himno ordenado');
+  assert.deepStrictEqual(b.order, ['Verso 2', 'Verso 1', 'Verso 2'], 'respeta el orden propio de Holyrics');
+  assert.deepStrictEqual(s.holyricsBibles.map(x => [x.key, x.name, x.lang]), [['es_prueba', 'Versión de Prueba', 'es'], ['en_test', 'Test Version', 'en']]);
+  // Importar: por defecto sólo las Biblias en español; de las copias se usa la más completa
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alt-bib-'));
+  const songs = [];
+  const store = { biblesDir: dir, all: k => (k === 'songs' ? songs : []), upsert: (k, o) => { o.id = o.id || 's' + songs.length; songs.push(o); return o; } };
+  const bibles = new Bibles(store);
+  const r = await imp.commit({ store, media: {}, bibles, importMedia: false });
+  assert.strictEqual(r.songsImported, 2);
+  assert.strictEqual(r.biblesImported, 1);
+  const v = bibles.list().find(x => x.name === 'Versión de Prueba');
+  assert.ok(v, 'Biblia importada');
+  assert.strictEqual(bibles.lookup(v.id, 'Juan 3:16').verses[0].text, 'Versículo de prueba completo.');
 });
