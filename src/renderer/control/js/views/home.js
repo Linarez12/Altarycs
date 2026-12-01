@@ -3,6 +3,7 @@
 import { S, call, h, icon, btn, toast, on, emit, norm, mediaById, reloadData, debounce } from '../core.js';
 import { createStage, thumbURL } from 'app://ui/shared/render.js';
 import { openAlert } from '../app.js';
+import { attachBibleSuggest } from '../bible-suggest.js';
 
 const L = cmd => call('live.cmd', cmd);
 
@@ -140,12 +141,21 @@ export async function render(root) {
     } else if (S.libraryTab === 'bible') {
       const versions = await call('bible.versions');
       const vsel = h('select.input', { onchange: async e => { S.settings = await call('settings.set', { bible: { primary: e.target.value } }); } }, versions.map(v => h('option', { value: v.id, selected: v.id === S.settings.bible.primary }, v.abbr + ' — ' + v.name)));
-      const ref = h('input.input', { placeholder: 'Ej.: Juan 3:16-18, sal 23, 1 co 13', onkeydown: async e => { if (e.key === 'Enter') lookup(ref.value, e.ctrlKey); } });
+      const ref = h('input.input', { placeholder: 'Ej.: Juan 3:16-18, sal 23, 1 co 13 o palabras' });
+      attachBibleSuggest(ref, { onPick: it => lookup(it.value, false), onEnter: e => lookup(ref.value, e.ctrlKey) });
       libTools.append(vsel, h('div.search', icon('book', 15), ref), h('div.hint', 'Enter = vista previa  •  Ctrl+Enter = en vivo  •  más opciones en la vista Biblia'));
       async function lookup(q, live) {
         const r = await call('bible.lookup', S.settings.bible.primary, q);
         libList.innerHTML = '';
-        if (!r || !r.verses.length) { libList.appendChild(h('div.empty', 'Referencia no encontrada. Probá "Juan 3:16".')); return; }
+        if (!r || !r.verses.length) {
+          // No es una referencia: buscar por palabras
+          const res = q.trim().length >= 3 ? await call('bible.search', S.settings.bible.primary, q) : [];
+          if (!res.length) { libList.appendChild(h('div.empty', 'Sin resultados. Probá "Juan 3:16" o unas palabras del versículo.')); return; }
+          libList.appendChild(h('div.hint', `${res.length}${res.length >= 150 ? '+' : ''} versículos con "${q}"`));
+          for (const v of res.slice(0, 150)) { const sp = { kind: 'bible', book: v.book, chapter: v.chapter, verses: [v.verse] };
+            libList.appendChild(h('div.verse', { onclick: () => setPreview(sp), ondblclick: () => sendLive(sp) }, h('b', { style: { minWidth: '78px', textAlign: 'left' } }, `${v.bookName} ${v.chapter}:${v.verse}`), h('span', v.text))); }
+          return;
+        }
         const spec = { kind: 'bible', book: r.book, chapter: r.chapter, verses: r.verses.map(v => v.verse) };
         if (live) sendLive(spec); else setPreview(spec);
         libList.appendChild(h('div.row', { style: { padding: '4px 4px 8px' } }, h('b', `${r.bookName} ${r.chapter}`), h('div.grow'),

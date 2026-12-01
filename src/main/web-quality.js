@@ -117,4 +117,16 @@ async function bestMediaURL({ wc, ses, params }) {
   return { url: ok[0].url, improved: ok[0].url !== params.srcURL, why: ok[0].why };
 }
 
-module.exports = { bestMediaURL, siteCandidates, guessWidth };
+// Busca una imagen o video debajo del cursor aunque la página lo tape con capas transparentes
+// (muchos sitios ponen un <div> encima de la foto para que no se pueda hacer clic derecho).
+async function findMediaAt(wc, x, y) {
+  try {
+    const list = await wc.executeJavaScript(PAGE_SCRIPT(x, y), true);
+    const vid = list.find(c => c.why === 'video' || c.why === 'source' || /\.(mp4|webm|m4v)(\?|$)/i.test(c.url));
+    if (vid) return { mediaType: 'video', srcURL: vid.url };
+    const img = list.filter(c => !/\.(mp4|webm)(\?|$)/i.test(c.url) && !/^data:/.test(c.url)).sort((a, b) => (b.w || 0) - (a.w || 0))[0];
+    return img ? { mediaType: 'image', srcURL: img.url } : null;
+  } catch { return null; }
+}
+
+module.exports = { bestMediaURL, siteCandidates, guessWidth, findMediaAt };

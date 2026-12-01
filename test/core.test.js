@@ -148,3 +148,11 @@ test('Fondos web: se pide la versión de máxima calidad (Pexels, Unsplash, Pixa
   assert.match(siteCandidates('https://cdn.pixabay.com/video/2020/05/25/40130-424930032_tiny.mp4', 'video')[0], /_large\.mp4$/);
   assert.match(siteCandidates('https://x.org/wp-content/uploads/fondo-300x200.jpg', 'image')[0], /fondo\.jpg$/);
 });
+
+test('Sugerencias de la Biblia mientras se escribe', () => {
+  const b = new Bibles({ biblesDir: '/nonexistent' }, path.join(__dirname, '..', 'resources', 'bibles'));
+  assert.deepStrictEqual(b.suggest('rv1909', 'jua').map(x => x.label), ['Juan', '1 Juan', '2 Juan', '3 Juan']);
+  assert.strictEqual(b.suggest('rv1909', 'juan 3:16')[0].label, 'Juan 3:16');
+  assert.ok(b.suggest('rv1909', 'juan 3:1').every(x => /^Juan 3:1/.test(x.label)));
+  assert.strictEqual(b.suggest('rv1909', 'amor de dios')[0].label, 'Juan 5:42'); // frase exacta primero
+});

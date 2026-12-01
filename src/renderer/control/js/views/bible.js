@@ -3,6 +3,7 @@
 import { S, call, h, icon, btn, toast, modal, confirmDialog } from '../core.js';
 import { addToPlaylist, sendLive, setPreview, snapFor, toggleFavorite } from './home.js';
 import { createStage } from 'app://ui/shared/render.js';
+import { attachBibleSuggest } from '../bible-suggest.js';
 
 export async function render(root) {
   let versions = await call('bible.versions');
@@ -25,7 +26,8 @@ export async function render(root) {
   secondarySel.onchange = async () => { set(await call('settings.set', { bible: { secondary: secondarySel.value || null } })); updatePreview(); };
 
   const refInput = h('input.input', { placeholder: 'Referencia (Juan 3:16-18) o palabras (amor paciente)', style: { fontSize: '15px', height: '40px' },
-    onkeydown: e => { if (e.key === 'Enter') go(refInput.value, e.ctrlKey); } });
+  });
+  attachBibleSuggest(refInput, { onPick: it => go(it.value, false), onEnter: e => go(refInput.value, e.ctrlKey) });
   const booksEl = h('div.book-grid');
   const chaptersEl = h('div.ch-grid');
   const versesEl = h('div');

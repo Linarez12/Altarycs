@@ -234,3 +234,29 @@ table.report th { text-align: left; font-size: 12px; color: var(--muted); font-w
 table.report td { padding: 7px 8px; border-bottom: 1px solid var(--border); }
 table.report tr:hover td { background: var(--panel2); }
 .bar-cell { display: flex; align-items: center; gap: 8px; min-width: 160px; } .bar-cell .bar { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--accent), var(--aqua)); min-width: 3px; }
+
+/* Editor de canción: columna izquierda ordenada (la letra nunca se encima) */
+.song-left { overflow-y: auto; min-height: 0; padding-right: 6px; gap: 0; }
+.song-left > .grid2, .song-left > .grid3, .song-left > div[style*="grid"] { flex: none; }
+.lyrics-block { display: flex; flex-direction: column; flex: 1 0 320px; min-height: 320px; margin-bottom: 12px; }
+.lyrics-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-height: 28px; }
+.lyrics-head .lbl { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.order-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
+.lyrics-block .lyrics-editor { flex: 1; min-height: 260px; resize: none; line-height: 1.55; }
+.lyrics-editor { min-height: 260px; }
+
+/* Sugerencias del buscador de la Biblia */
+.bsug { position: fixed; z-index: 120; background: var(--panel); border: 1px solid var(--border2); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; max-height: 360px; overflow-y: auto; }
+.bsug-item { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: baseline; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+.bsug-item b { white-space: nowrap; font-weight: 700; }
+.bsug-item span { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bsug-item i { font-style: normal; font-size: 11px; color: var(--faint); }
+.bsug-item.on { background: var(--accent-soft); } .bsug-item.on b { color: var(--accent); }
+.bsug-foot { font-size: 11px; color: var(--faint); padding: 4px 10px 2px; border-top: 1px solid var(--border); margin-top: 4px; }
+
+/* Animar fondo */
+.anim-grid { display: grid; grid-template-columns: 1fr 360px; gap: 16px; }
+.anim-fx { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; margin-bottom: 6px; background: var(--panel2); }
+.anim-fx .check { margin: 0; font-weight: 600; font-size: 13px; }
+.anim-prog { height: 8px; border-radius: 4px; background: var(--panel3); overflow: hidden; display: none; margin-top: 8px; }
+.anim-prog.on { display: block; } .anim-prog > div { height: 100%; width: 0; background: linear-gradient(90deg, #7c3aed, var(--accent)); transition: width .3s; }

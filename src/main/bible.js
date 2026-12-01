@@ -45,6 +45,24 @@ function bookIndex(name) {
   return found;
 }
 
+// Libros cuyo nombre o abreviatura empieza con lo escrito ("jua" -> Juan, 1 Juan, 2 Juan, 3 Juan)
+function bookMatches(prefix) {
+  const k = strip(prefix);
+  if (!k) return [];
+  const exact = ALIAS.has(k) ? ALIAS.get(k) : -1;
+  const found = new Map();
+  for (const [a, i] of ALIAS) {
+    let score = -1;
+    if (a === k) score = 0;
+    else if (a.startsWith(k)) score = 1;
+    else if (/^[1-3]/.test(a) && a.slice(1).startsWith(k)) score = 2; // "juan" también sugiere 1 Juan, 2 Juan…
+    if (score >= 0 && (!found.has(i) || found.get(i) > score)) found.set(i, score);
+  }
+  const list = [...found].sort((x, y) => x[1] - y[1] || x[0] - y[0]).map(x => x[0]);
+  if (exact >= 0) return [exact, ...list.filter(i => i !== exact)];
+  return list;
+}
+
 // "Juan 3:16-18" | "jn 3 16" | "1 co 13" | "sal 23:1,3-5"
 function parseReference(q) {
   const m = String(q).trim().match(/^((?:[1-3]|i{1,3})?\s*[a-záéíóúñü.\s]+?)\s*(\d+)?(?:\s*[:.\s]\s*([\d,\-\s]+))?\s*$/i);
@@ -137,6 +155,62 @@ class Bibles {
           }
         }
       }
+    }
+    return out;
+  }
+
+  // Sugerencias mientras se escribe: libros, capítulos, versículos (con vista previa) o palabras.
+  // Devuelve [{ label, detail, value, final, ref? }]. "final" = elegirla ya busca/proyecta.
+  suggest(id, q, limit = 8) {
+    const b = this.load(id);
+    const text = String(q || '').replace(/\s+/g, ' ').trimStart();
+    if (!b || !text.trim()) return [];
+    const out = [];
+    const m = text.match(/^((?:[1-3]|i{1,3})?\s*[a-záéíóúñü.]+(?:\s+[a-záéíóúñü.]+)*?)\s*(?:(\d+)\s*(?:([:.\s])\s*(\d*))?)?\s*$/i);
+    const books = m ? bookMatches(m[1]) : [];
+    const preview = t => t.length > 90 ? t.slice(0, 88) + '…' : t;
+    if (books.length) {
+      const chapterTyped = m[2] ? Number(m[2]) : null;
+      const sepTyped = !!m[3] && (m[3] !== ' ' || m[4] !== undefined && m[4] !== '');
+      const verseTyped = m[4] ? m[4] : '';
+      if (!chapterTyped) {
+        for (const bi of books.slice(0, limit)) {
+          const n = b.books[bi]?.length || 0; if (!n) continue;
+          out.push({ label: BOOKS[bi][0], detail: `${n} capítulo${n > 1 ? 's' : ''}`, value: BOOKS[bi][0] + ' ', final: false, book: bi });
+        }
+        return out;
+      }
+      const bi = books[0];
+      const chs = b.books[bi] || [];
+      if (!sepTyped || (m[3] === ' ' && !verseTyped)) {
+        // "juan 3" -> capítulos que empiezan con 3 (3, 30, 31…)
+        for (let c = 1; c <= chs.length && out.length < limit; c++) {
+          if (!String(c).startsWith(String(chapterTyped))) continue;
+          out.push({ label: `${BOOKS[bi][0]} ${c}`, detail: `${chs[c - 1].length} versículos • capítulo completo`, value: `${BOOKS[bi][0]} ${c}`, final: true, ref: { book: bi, chapter: c } });
+        }
+        // y primeros versículos del capítulo exacto
+        const ch = chs[chapterTyped - 1];
+        if (ch) for (let v = 1; v <= ch.length && out.length < limit; v++) out.push({ label: `${BOOKS[bi][0]} ${chapterTyped}:${v}`, detail: preview(ch[v - 1]), value: `${BOOKS[bi][0]} ${chapterTyped}:${v}`, final: true, ref: { book: bi, chapter: chapterTyped, verses: [v] } });
+        return out;
+      }
+      const ch = chs[chapterTyped - 1];
+      if (!ch) return out;
+      const range = text.match(/(\d+)\s*-\s*(\d*)\s*$/);
+      if (range && m[3] !== undefined) return out; // escribiendo un rango: Enter lo resuelve
+      for (let v = 1; v <= ch.length && out.length < limit; v++) {
+        if (verseTyped && !String(v).startsWith(verseTyped)) continue;
+        out.push({ label: `${BOOKS[bi][0]} ${chapterTyped}:${v}`, detail: preview(ch[v - 1]), value: `${BOOKS[bi][0]} ${chapterTyped}:${v}`, final: true, ref: { book: bi, chapter: chapterTyped, verses: [v] } });
+      }
+      return out;
+    }
+    // Búsqueda por palabras (mínimo 3 letras)
+    if (text.trim().length >= 3) {
+      // Primero los versículos con la frase exacta, luego los que tienen todas las palabras
+      const phrase = text.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const all = this.search(id, text, 300);
+      const nrm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const ranked = [...all.filter(r => nrm(r.text).includes(phrase)), ...all.filter(r => !nrm(r.text).includes(phrase))].slice(0, limit);
+      for (const r of ranked) out.push({ label: `${r.bookName} ${r.chapter}:${r.verse}`, detail: preview(r.text), value: `${r.bookName} ${r.chapter}:${r.verse}`, final: true, ref: { book: r.book, chapter: r.chapter, verses: [r.verse] }, words: true });
     }
     return out;
   }
@@ -273,4 +347,4 @@ function parseOpenSong(xml) {
   return books;
 }
 
-module.exports = { Bibles, parseReference, bookIndex, BOOKS, serializeBible, parseJsonBible, normalizeBooks, parseZefaniaPublic: parseZefania, parseOpenSongPublic: parseOpenSong };
+module.exports = { Bibles, parseReference, bookIndex, bookMatches, BOOKS, serializeBible, parseJsonBible, normalizeBooks, parseZefaniaPublic: parseZefania, parseOpenSongPublic: parseOpenSong };

@@ -88,6 +88,48 @@ exports.run = async ({ win, api, store, live, toggleOutput, dir }) => {
     await shot(w, path.join(dir, '25-agenda.png'));
     api['live.cmd']({ action: 'player', op: 'stop' });
     try { const ed = await api['export.images']({ spec: { kind: 'song', id: chordSong.id }, size: '1280x720', format: 'jpg', dir: path.join(dir, 'export') }); log.push('Exportadas: ' + fs.readdirSync(ed).join(',')); } catch (e) { log.push('EXPORT ERROR ' + e.message); }
+    // ---- v1.2: editor con letra larga, sugerencias de Biblia, animar fondo, clic derecho web ----
+    const longLyrics = Array.from({ length: 13 }, (_, i) => `[Verso ${i + 1}]\nOh-oh-oh\nLevante sus manos\nMe viste a mí, cuando nadie me vio\nMe amaste a mí, cuando nadie me amó`).join('\n\n');
+    const longSong = api['songs.save']({ title: 'La niña de tus ojos', tags: ['web'], sections: api['songs.parse'](longLyrics) });
+    await wait(800); await w.webContents.executeJavaScript('location.reload()'); await wait(2500);
+    await w.webContents.executeJavaScript(`window.__go('songs', { songId: '${'X'}' })`.replace('X', longSong.id)); await wait(1500);
+    await shot(w, path.join(dir, '26-editor-letra-larga.png'));
+    await w.webContents.executeJavaScript(`[...document.querySelectorAll('button')].find(b => b.textContent.startsWith('Arreglo')).click()`); await wait(700);
+    await shot(w, path.join(dir, '27-arreglo-ventana.png'));
+    await w.webContents.executeJavaScript(`document.querySelector('.modal-wrap .modal-foot button').click()`); await wait(300);
+    await w.webContents.executeJavaScript(`window.__go('bible')`); await wait(1200);
+    await w.webContents.executeJavaScript(`(() => { const i = document.querySelector('.search input'); i.focus(); i.value = 'juan 3:1'; i.dispatchEvent(new Event('input')); })()`); await wait(900);
+    await shot(w, path.join(dir, '28-biblia-sugerencias.png'));
+    await w.webContents.executeJavaScript(`(() => { const i = document.querySelector('.search input'); i.value = 'amor de dios'; i.dispatchEvent(new Event('input')); })()`); await wait(900);
+    await shot(w, path.join(dir, '29-biblia-sugerencias-palabras.png'));
+    // Animar fondo: abrir la ventana y grabar un bucle corto de prueba
+    const aiImg = store.all('media').find(m => m.source === 'ai') || (await api['media.importPaths']([path.join(__dirname, '..', '..', 'docs', 'capturas', '02-proyeccion.png')], 'background'))[0];
+    if (aiImg) {
+      await w.webContents.executeJavaScript(`import('./js/animate.js').then(a => a.openAnimator(${JSON.stringify(aiImg)}))`); await wait(2000);
+      await shot(w, path.join(dir, '30-animar-fondo.png'));
+      const r = await w.webContents.executeJavaScript(`(async () => { const a = await import('./js/animate.js'); const im = new Image(); im.crossOrigin = 'anonymous'; im.src = 'media://file/' + encodeURIComponent(${JSON.stringify(aiImg.file)}); await im.decode();
+        const opts = { seed: 3, effects: { motion: { on: true, amount: 60, style: 'breathe' }, particles: { on: true, amount: 60 }, rays: { on: true, amount: 50 }, bokeh: { on: true, amount: 50 }, color: { on: true, amount: 40 }, darken: { on: false, amount: 0 } } };
+        const { blob, ext } = await a.recordLoop(im, opts, { W: 640, H: 360, T: 3 }); return { size: blob.size, ext, mp4: MediaRecorder.isTypeSupported('video/mp4;codecs=avc1') }; })()`);
+      log.push('Video animado de prueba: ' + JSON.stringify(r));
+      await w.webContents.executeJavaScript(`document.querySelector('.modal-wrap')?.querySelector('.modal-head button')?.click()`);
+    }
+    // Navegador integrado: página que bloquea el clic derecho y tapa la imagen con una capa
+    const http = require('http');
+    const page = `<html><body style="margin:0"><div style="position:relative;width:800px;height:450px"><img id="foto" src="/foto.jpg" srcset="/foto.jpg 600w, /foto-grande.jpg 1920w" style="width:800px;height:450px"><div style="position:absolute;inset:0"></div></div>
+      <script>document.addEventListener('contextmenu', e => { e.preventDefault(); document.title = 'BLOQUEADO'; });</script></body></html>`;
+    const jpg = fs.readFileSync(path.join(__dirname, '..', '..', 'build', 'icon.png'));
+    const srv = http.createServer((q, s) => { if (q.url === '/') { s.writeHead(200, { 'Content-Type': 'text/html' }); s.end(page); } else { s.writeHead(200, { 'Content-Type': 'image/png' }); s.end(jpg); } }).listen(0);
+    const port = srv.address().port;
+    const { BrowserWindow: BW } = require('electron');
+    const bw = new BW({ show: true, width: 900, height: 600, webPreferences: { preload: path.join(__dirname, '..', 'preload', 'web-preload.js'), sandbox: true, contextIsolation: true } });
+    await bw.loadURL(`http://127.0.0.1:${port}/`); await wait(800);
+    let menuSeen = null;
+    bw.webContents.on('context-menu', async (_e, p) => { const { findMediaAt } = require('./web-quality'); menuSeen = { mediaType: p.mediaType, found: await findMediaAt(bw.webContents, p.x, p.y) }; });
+    bw.webContents.sendInputEvent({ type: 'mouseDown', x: 300, y: 200, button: 'right', clickCount: 1 });
+    bw.webContents.sendInputEvent({ type: 'mouseUp', x: 300, y: 200, button: 'right', clickCount: 1 });
+    await wait(1200);
+    log.push('Clic derecho en página que lo bloquea: título=' + bw.webContents.getTitle() + ' menú=' + JSON.stringify(menuSeen));
+    bw.destroy(); srv.close();
     log.push('Slides canción acordes: ' + JSON.stringify(live.snapshot().item?.slides?.[0]));
     // Editor de canción abierto
     await w.webContents.executeJavaScript(`window.__go('songs', { songId: '${'${first.id}'}' })`.replace('${first.id}', first.id));

@@ -130,6 +130,7 @@ export async function render(root) {
             h('div.col',
               btn('Guardar en la biblioteca', { icon: 'save', kind: 'primary', onClick: save }),
               btn('Guardar y aplicar en vivo', { icon: 'send', kind: 'go', onClick: async () => { const r = await save(); call('live.cmd', { action: 'background', id: r.id }); } }),
+              btn('Guardar y animar (video en bucle)', { icon: 'film', kind: 'ai', onClick: async () => { const r = await save(); const a = await import('../animate.js'); a.openAnimator(r, { onSaved: v => call('live.cmd', { action: 'background', id: v.id }) }); } }),
               S.live?.item?.kind === 'song' ? btn('Guardar como fondo de la canción en vivo', { icon: 'music', onClick: async () => { const r = await save(); const s = S.data.songs.find(x => x.id === S.live.item.id); if (s) { await call('songs.save', { ...s, bgId: r.id }); toast('Asignado a ' + s.title, 'ok'); } } }) : null,
               btn('Usar en el tema predeterminado', { icon: 'palette', onClick: async () => { const r = await save(); const t = S.data.themes.find(x => x.id === S.settings.defaultThemeId); if (t) { await call('themes.save', { ...t, bgId: r.id }); reloadData('themes'); toast('Tema actualizado', 'ok'); } } }))))));
       requestAnimationFrame(draw);

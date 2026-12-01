@@ -9,7 +9,7 @@ export async function ensureVideoThumbs() {
   for (const m of S.data.media.filter(m => m.type === 'video' && !m.thumb)) {
     try {
       const v = document.createElement('video');
-      v.muted = true; v.preload = 'metadata'; v.src = mediaURL(m);
+      v.muted = true; v.preload = 'metadata'; v.crossOrigin = 'anonymous'; v.src = mediaURL(m);
       await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 8000); });
       v.currentTime = Math.min(1, (v.duration || 2) / 3);
       await new Promise(res => { v.onseeked = res; setTimeout(res, 3000); });
@@ -40,6 +40,7 @@ export async function render(root) {
       h('div.tile-acts',
         h('button', { title: 'Aplicar como fondo en vivo', onclick: e => { e.stopPropagation(); call('live.cmd', { action: 'background', id: m.id }); } }, icon('send', 14)),
         h('button', { title: m.type === 'video' ? 'Reproducir con sonido a pantalla completa' : 'Proyectar a pantalla completa (sin texto)', onclick: e => { e.stopPropagation(); sendLive({ kind: 'media', id: m.id }); } }, icon(m.type === 'video' ? 'play' : 'fullscreen', 14)),
+        m.type === 'image' ? h('button', { title: 'Animar fondo (crear video en bucle)', onclick: e => { e.stopPropagation(); import('../animate.js').then(a => a.openAnimator(m)); } }, icon('film', 14)) : null,
         h('button', { title: 'Agregar a la lista', onclick: e => { e.stopPropagation(); addToPlaylist({ type: 'media', refId: m.id }); } }, icon('plus', 14)),
         m.builtin ? null : h('button', { title: 'Renombrar', onclick: async e => { e.stopPropagation(); const n = await prompt('Renombrar', 'Nombre', m.name); if (n) { await call('media.update', { id: m.id, name: n }); reloadData('media'); } } }, icon('edit', 14)),
         m.builtin ? null : h('button', { title: 'Eliminar', onclick: async e => { e.stopPropagation(); if (await confirmDialog(`¿Eliminar "${m.name}"?`)) { await call('media.delete', m.id); reloadData('media'); } } }, icon('trash', 14))));
@@ -62,10 +63,10 @@ export async function render(root) {
   function renderBody() {
     body.innerHTML = '';
     if (tab === 'bg') {
-      const items = S.data.media.filter(m => m.role !== 'logo' && m.type !== 'audio' && (filter === 'all' || m.type === filter || (filter === 'ai' && m.source === 'ai')) && (!q || m.name.toLowerCase().includes(q))).slice().reverse();
+      const items = S.data.media.filter(m => m.role !== 'logo' && m.type !== 'audio' && (filter === 'all' || m.type === filter || (filter === 'ai' && m.source === 'ai') || (filter === 'animated' && m.source === 'animated')) && (!q || m.name.toLowerCase().includes(q))).slice().reverse();
       body.append(
         h('div.row.wrap', { style: { marginBottom: '10px' } },
-          h('div.chips', [['all', 'Todos'], ['image', 'Imágenes'], ['video', 'Videos'], ['color', 'Colores y degradados'], ['ai', 'Creados con IA']].map(([f, l]) => h('button.chip', { class: filter === f ? 'on' : '', onclick: () => { filter = f; renderBody(); } }, l))),
+          h('div.chips', [['all', 'Todos'], ['image', 'Imágenes'], ['video', 'Videos'], ['color', 'Colores y degradados'], ['ai', 'Creados con IA'], ['animated', 'Animados']].map(([f, l]) => h('button.chip', { class: filter === f ? 'on' : '', onclick: () => { filter = f; renderBody(); } }, l))),
           h('div.grow'), h('input.input', { placeholder: 'Buscar fondo…', style: { width: '220px' }, value: q, oninput: e => { q = e.target.value.toLowerCase(); renderBody(); } }),
           btn('Nuevo color', { icon: 'palette', kind: 'sm', onClick: newColor }),
           btn('Crear con IA', { icon: 'sparkles', kind: 'ai sm', onClick: () => window.__go('ai') })),

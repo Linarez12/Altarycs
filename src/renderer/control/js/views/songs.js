@@ -88,12 +88,37 @@ export async function render(root) {
         seq.length ? h('button.chip', { onclick: () => { current.order = []; dirty = true; renderOrder(); reparse(); } }, 'Restablecer') : null));
     }
 
+    // Resumen del arreglo junto a la letra + ventana aparte para editarlo
+    const orderSummary = h('span.small.muted.order-sum');
+    function updateOrderSummary() {
+      const seq = current.order || [];
+      orderSummary.textContent = seq.length ? seq.join(' → ') : 'orden natural';
+      orderBtn.querySelector('span').textContent = seq.length ? `Arreglo (${seq.length})` : 'Arreglo / orden';
+    }
+    const orderBtn = btn('Arreglo / orden', { icon: 'list', kind: 'sm', title: 'Repetir o reordenar estrofas sin cambiar la letra', onClick: openArrangement });
+    function openArrangement() {
+      renderOrder();
+      modal('Arreglo / orden de presentación', h('div',
+        h('p.hint', 'Armá el orden en que se proyectan las estrofas (por ejemplo, repetir el coro) sin tocar la letra. Clic en una sección para agregarla al final, arrastrá para moverla, × para quitarla.'),
+        order), { wide: true, actions: [{ label: 'Listo', kind: 'primary', icon: 'check' }], onClose: () => { updateOrderSummary(); reparse(); } });
+    }
+    function openHelp() {
+      modal('Cómo escribir la letra', h('div.small', { style: { lineHeight: 1.8 } },
+        h('div', h('code', '[Coro]'), ' — pone nombre a la estrofa: [Verso 1], [Coro], [Puente], [Pre-coro], [Final]…'),
+        h('div', 'Una ', h('b', 'línea vacía'), ' separa una estrofa de otra (cada estrofa es una diapositiva).'),
+        h('div', h('code', 'Hay li[D]bertad'), ' — acordes en la línea: sólo se ven en el monitor de escenario.'),
+        h('div', h('code', '// sólo piano'), ' — comentario para músicos: no se proyecta, se ve en el escenario.'),
+        h('div', h('code', '=='), ' — debajo de esta línea va la traducción; se proyecta debajo de la letra.'),
+        h('div', 'Una etiqueta sola (por ejemplo ', h('code', '[Coro]'), ' sin texto) repite esa estrofa.')),
+        { actions: [{ label: 'Entendido', kind: 'primary' }] });
+    }
+
     async function reparse() {
       current.sections = await call('songs.parse', lyrics.value);
       sectionsPreview.innerHTML = '';
       const item = { kind: 'song', title: current.title, subtitle: current.artist, themeId: current.themeId, bgId: current.bgId, slides: [] };
       item.slides = await call('songs.slides', current);
-      if (document.activeElement?.closest?.('.arr') == null) renderOrder();
+      renderOrder(); updateOrderSummary();
       item.slides.forEach((sl, i) => sectionsPreview.appendChild(h('div.slide-card', { onclick: () => stage.update(snapFor(item, i)) },
         h('div.sc-label', h('span', sl.label), h('span', i + 1)), h('div.sc-text', { style: bgStyle(snapFor(item, i).background) }, sl.text))));
       stage.update(snapFor(item, 0));
@@ -118,7 +143,7 @@ export async function render(root) {
         btn('Desde URL', { icon: 'link', kind: 'sm', onClick: fromUrl }),
         btn('Limpiar texto pegado', { icon: 'wand', kind: 'sm', title: 'Quita espacios, líneas basura y separa estrofas', onClick: () => { lyrics.value = autoStanzas(cleanLyrics(lyrics.value)); reparse(); dirty = true; } })),
       h('div.panel-body', h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(360px,1fr) 400px', gap: '14px', height: '100%' } },
-        h('div.col', { style: { minHeight: 0 } },
+        h('div.col.song-left',
           h('div.grid2', f('title', 'Título *'), f('artist', 'Artista / autor')),
           h('div.grid3', f('group', 'Grupo / carpeta', { list: 'groups' }), f('author', 'Compositor'), h('label.field', h('span', 'Etiquetas (separadas por coma)'), h('input.input', { value: (current.tags || []).join?.(', ') ?? current.tags, oninput: e => { current.tags = e.target.value; dirty = true; } }))),
           h('div', { style: { display: 'grid', gridTemplateColumns: '90px 90px 110px 1fr', gap: '10px' } },
@@ -127,10 +152,11 @@ export async function render(root) {
             f('copyright', 'Copyright / CCLI')),
           h('datalist#keys', ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B', 'Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm'].map(k => h('option', { value: k }))),
           h('datalist#groups', [...new Set(S.data.songs.map(s => s.group).filter(Boolean))].map(g => h('option', { value: g }))),
-          h('label.field', { style: { flex: 1, minHeight: 0 } }, h('span', 'Letra (por secciones)'), lyrics),
-          h('div.hint', h('b', 'Tips: '), '[Coro] etiqueta • línea vacía separa estrofas • acordes en línea "Hay li[D]bertad" (sólo en el escenario) • "// comentario" para músicos • debajo de "==" va la traducción (se proyecta abajo)'),
-          h('label.field', h('span', 'Arreglo / orden de presentación'), order),
-          h('label.field', h('span', 'Notas para el escenario (las ven músicos y predicador)'), h('input.input', { value: current.notes || '', placeholder: 'Ej.: entrar suave, repetir coro al final', oninput: e => { current.notes = e.target.value; dirty = true; } }))),
+          h('div.lyrics-block',
+            h('div.lyrics-head', h('span.lbl', 'Letra (por secciones)'), orderSummary, h('div.grow'), orderBtn,
+              btn('Ayuda', { icon: 'help', kind: 'sm ghost', title: 'Ayuda: cómo escribir la letra (etiquetas, acordes, comentarios, traducción)', onClick: openHelp })),
+            lyrics),
+          h('label.field', { style: { marginBottom: 0 } }, h('span', 'Notas para el escenario (las ven músicos y predicador)'), h('input.input', { value: current.notes || '', placeholder: 'Ej.: entrar suave, repetir coro al final', oninput: e => { current.notes = e.target.value; dirty = true; } }))),
         h('div.col', { style: { minHeight: 0 } },
           stageEl,
           h('div.grid2', h('label.field', h('span', 'Tema'), themeSel), h('label.field', h('span', 'Fondo'), bgSel)),

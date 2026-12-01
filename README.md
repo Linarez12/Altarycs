@@ -47,6 +47,8 @@ Pensado para **PCs modestas con 8 GB de RAM** y gráficos integrados.
 | Transmisión en vivo | Ventana **Transmisión**: letra en tercio inferior sobre croma para OBS |
 | Control desde el celular | Además: Auto, reproducir/pausar, ¡Atención! y reloj |
 | Sorteo | Herramientas → **Sorteo** y mostrar al ganador en pantalla |
+| — | **Animar fondo** (gratis, sin internet): zoom/paneo lento, partículas, rayos de luz, bokeh, cambio de color y oscurecer; crea un video MP4 en bucle perfecto desde cualquier imagen o fondo de IA |
+| Búsqueda rápida de versículos | **Sugerencias mientras escribís** en la Biblia (Inicio y vista Biblia): libros, capítulos, versículos con vista previa y búsqueda por palabras; Enter funciona igual que siempre |
 
 <p align="center"><img src="docs/capturas/21-escenario-acordes.png" width="48%"> <img src="docs/capturas/22-proyeccion-pie-traduccion.png" width="48%"></p>
 

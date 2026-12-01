@@ -25,7 +25,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
-  { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true } }
+  { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } }
 ]);
 
 const { Store } = require('./store');
@@ -61,11 +61,11 @@ function serveFile(file, request) {
     end = Math.min(end, size - 1, start + 4 * 1024 * 1024 - 1);
     const stream = fs.createReadStream(file, { start, end });
     return new Response(require('stream').Readable.toWeb(stream), {
-      status: 206, headers: { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1) }
+      status: 206, headers: { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), 'Access-Control-Allow-Origin': '*' }
     });
   }
   const stream = fs.createReadStream(file);
-  return new Response(require('stream').Readable.toWeb(stream), { headers: { 'Content-Type': type, 'Content-Length': String(size), 'Accept-Ranges': 'bytes' } });
+  return new Response(require('stream').Readable.toWeb(stream), { headers: { 'Content-Type': type, 'Content-Length': String(size), 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' } });
 }
 
 function registerProtocols() {
@@ -174,18 +174,25 @@ function openWeb(url, mode) {
     win.web.on('closed', () => { win.web = null; });
     const wc = win.web.webContents;
     wc.setWindowOpenHandler(({ url }) => { wc.loadURL(url); return { action: 'deny' }; });
-    wc.on('context-menu', (_e, p) => {
+    const webToast = (text, type = 'info') => { notify('toast', { type, text }); if (win.web && !win.web.isDestroyed()) win.web.webContents.send('web:toast', { text, type }); };
+    wc.on('context-menu', async (_e, p) => {
       const items = [];
-      if ((p.mediaType === 'image' || p.mediaType === 'video') && p.srcURL) items.push({ label: '➕ Agregar a mis fondos de Altarycs (máxima calidad)', click: async () => {
-        notify('toast', { type: 'info', text: 'Buscando la versión de mayor calidad…' });
-        const { bestMediaURL } = require('./web-quality');
-        const best = await bestMediaURL({ wc, ses: session.fromPartition('persist:web'), params: p }).catch(() => ({ url: p.srcURL }));
+      let target = (p.mediaType === 'image' || p.mediaType === 'video') && p.srcURL ? { mediaType: p.mediaType, srcURL: p.srcURL } : null;
+      const { bestMediaURL, findMediaAt } = require('./web-quality');
+      if (!target) target = await findMediaAt(wc, p.x, p.y); // imagen tapada por una capa de la página
+      if (target) items.push({ label: `➕ Agregar ${target.mediaType === 'video' ? 'video' : 'imagen'} a mis fondos de Altarycs (máxima calidad)`, click: async () => {
+        webToast('Buscando la versión de mayor calidad…');
+        const best = await bestMediaURL({ wc, ses: session.fromPartition('persist:web'), params: { ...p, ...target } }).catch(() => ({ url: target.srcURL }));
+        webToast('Descargando…');
         wc.downloadURL(best.url, { headers: { Referer: wc.getURL() } });
       } });
       if (p.selectionText) items.push({ label: '🎵 Importar texto seleccionado como canción', click: () => sendLyrics({ title: wc.getTitle(), text: p.selectionText, url: wc.getURL() }) });
+      if (p.linkURL && /\.(jpe?g|png|webp|gif|mp4|webm)(\?|$)/i.test(p.linkURL)) items.push({ label: '➕ Agregar el archivo del enlace a mis fondos', click: () => wc.downloadURL(p.linkURL) });
+      if (items.length) items.push({ type: 'separator' });
       items.push({ label: '← Atrás', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() });
+      items.push({ label: 'Adelante →', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() });
       items.push({ label: 'Recargar', click: () => wc.reload() });
-      Menu.buildFromTemplate(items).popup();
+      Menu.buildFromTemplate(items).popup({ window: win.web });
     });
     session.fromPartition('persist:web').on('will-download', (_e, item) => {
       const tmp = path.join(os.tmpdir(), 'altarycs-' + Date.now() + '-' + item.getFilename().replace(/[^\w.-]/g, '_'));
@@ -195,8 +202,9 @@ function openWeb(url, mode) {
         try {
           const rec = await media.importFile(tmp, { source: 'web', name: item.getFilename().replace(/\.[^.]+$/, '') });
           const low = rec.type === 'image' && rec.width && rec.width < 1280;
-          notify('toast', low ? { type: 'error', text: `Fondo agregado, pero es de baja resolución (${rec.width}×${rec.height}). Probá con el botón "Descargar" del sitio.` }
-            : { type: 'ok', text: `Fondo agregado: ${rec.name}${rec.width ? ` (${rec.width}×${rec.height})` : ''}` });
+          const msg = low ? { type: 'error', text: `Fondo agregado, pero es de baja resolución (${rec.width}×${rec.height}). Probá con el botón "Descargar" del sitio.` }
+            : { type: 'ok', text: `✓ Fondo agregado: ${rec.name}${rec.width ? ` (${rec.width}×${rec.height})` : ''}` };
+          notify('toast', msg); if (win.web && !win.web.isDestroyed()) win.web.webContents.send('web:toast', msg);
           notify('store', 'media');
         } catch (e) { notify('toast', { type: 'error', text: e.message }); }
         finally { try { fs.unlinkSync(tmp); } catch {} }
@@ -372,6 +380,8 @@ const api = {
     const buf = Buffer.from(dataURL.split(',')[1], 'base64');
     return media.importBuffer(buf, name.replace(/[^\w áéíóúñ-]/gi, '').slice(0, 40) + ext, opts);
   },
+  // Guarda un archivo generado en el control (p. ej. un fondo animado grabado en video)
+  'media.saveBuffer': async (data, filename, opts = {}) => media.importBuffer(Buffer.from(data), filename, opts),
   'media.update': patch => { const r = store.upsert('media', patch); live.emit(); return r; },
   'media.delete': id => { const ok = media.remove(id); if (ok && store.settings.logoId === id) store.setSettings({ logoId: null }); live.emit(); return ok; },
   'media.saveThumb': (id, dataURL) => media.saveThumbFromDataURL(id, dataURL),
@@ -381,6 +391,7 @@ const api = {
   'bible.chapter': (id, b, c) => bibles.chapter(id, b, c),
   'bible.lookup': (id, q) => bibles.lookup(id, q),
   'bible.search': (id, q) => bibles.search(id, q),
+  'bible.suggest': (id, q) => bibles.suggest(id, q),
   'bible.import': async meta => {
     const r = await dialog.showOpenDialog(win.control, { properties: ['openFile'], filters: [{ name: 'Biblias (JSON, XML)', extensions: ['json', 'xml', 'xmm', 'zefania'] }] });
     if (r.canceled) return null;
