@@ -15,7 +15,7 @@ export async function render(root) {
   }
   root.appendChild(h('div.settings-wrap',
     h('div.card', h('h3', icon('database', 18), 'Respaldo rápido'),
-      h('p.muted', 'Hacé un respaldo antes de cada reunión: si se va la luz o se cierra el programa no perdés nada. Además, Proyecta guarda cada cambio al instante y hace un respaldo automático diario.'),
+      h('p.muted', 'Hacé un respaldo antes de cada reunión: si se va la luz o se cierra el programa no perdés nada. Además, Altarycs guarda cada cambio al instante y hace un respaldo automático diario.'),
       h('label.check', withMedia, 'Incluir fondos, videos y logos (el archivo será más grande)'),
       h('div.row.wrap', { style: { marginTop: '10px' } },
         btn('Respaldar ahora', { icon: 'save', kind: 'primary', onClick: async () => { const n = await call('backup.create', { includeMedia: withMedia.checked, label: 'manual' }); toast('Respaldo creado: ' + n, 'ok'); refresh(); } }),

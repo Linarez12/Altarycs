@@ -1,4 +1,6 @@
-# Proyecta — proyección para iglesias y eventos
+<p align="center"><img src="build/logo-original.png" alt="Altarycs — Proyección y Letras en Vivo" width="420"></p>
+
+# Altarycs — Proyección y Letras en Vivo
 
 Programa de escritorio para proyectar **canciones, Biblia, anuncios, fondos e imágenes** en vivo, inspirado en Holyrics, FreeShow y ProPresenter, con una interfaz moderna en español, **modo oscuro / claro / automático**, **fondos creados con IA (Cloudflare Workers AI, gratis)** e **importador de respaldos de Holyrics**.
 
@@ -29,16 +31,16 @@ Pensado para **PCs modestas con 8 GB de RAM** y gráficos integrados.
 
 ## Instalar (Windows)
 
-1. Andá a **Actions** (o **Releases**) de este repositorio y descargá `Proyecta-Setup-x.y.z.exe` (instalador) o `Proyecta-Portable-x.y.z.exe` (sin instalar).
+1. Andá a **Actions** (o **Releases**) de este repositorio y descargá `Altarycs-Setup-x.y.z.exe` (instalador) o `Altarycs-Portable-x.y.z.exe` (sin instalar).
 2. Conectá el proyector como **pantalla extendida** (Windows + P → Extender).
-3. Abrí Proyecta → botón **Proyección** (o `F5`). Elegí la pantalla en Configuración → Pantallas.
+3. Abrí Altarycs → botón **Proyección** (o `F5`). Elegí la pantalla en Configuración → Pantallas.
 
 > Si la proyección parpadea o se ve negra en una PC muy vieja, creá un acceso directo con el parámetro `--no-gpu`.
 
 ## Configurar la IA (Cloudflare Workers AI — gratis)
 
 1. En [dash.cloudflare.com](https://dash.cloudflare.com) → **AI → Workers AI → Use REST API**: copiá el **Account ID** y creá un **API Token** con permiso *Workers AI*.
-2. En Proyecta: **IA Asistente** (o Configuración → Inteligencia artificial) → pegá ambos → **Guardar y probar**.
+2. En Altarycs: **IA Asistente** (o Configuración → Inteligencia artificial) → pegá ambos → **Guardar y probar**.
 
 El token **se guarda cifrado con el sistema operativo** (DPAPI en Windows) y **nunca** se escribe en el código, en los respaldos ni en este repositorio.
 

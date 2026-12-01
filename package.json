@@ -1,10 +1,10 @@
 {
-  "name": "proyecta",
-  "productName": "Proyecta",
+  "name": "altarycs",
+  "productName": "Altarycs",
   "version": "1.0.0",
-  "description": "Programa de proyección para iglesias y eventos: canciones, Biblia, fondos, IA (Cloudflare Workers AI), importador de Holyrics y control remoto por Wi-Fi. Optimizado para PCs de 8 GB de RAM.",
+  "description": "Altarycs — Proyección y Letras en Vivo. Programa de proyección para iglesias y eventos: canciones, Biblia, fondos, IA (Cloudflare Workers AI), importador de Holyrics y control remoto por Wi-Fi. Optimizado para PCs de 8 GB de RAM.",
   "main": "src/main/main.js",
-  "author": "Proyecta",
+  "author": "Altarycs",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -22,8 +22,8 @@
     "electron-builder": "^26.0.12"
   },
   "build": {
-    "appId": "org.proyecta.app",
-    "productName": "Proyecta",
+    "appId": "org.altarycs.app",
+    "productName": "Altarycs",
     "directories": { "output": "dist", "buildResources": "build" },
     "files": ["src/**/*", "resources/**/*", "package.json", "!**/*.map"],
     "asarUnpack": ["resources/bibles/**"],
@@ -37,11 +37,11 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Proyecta",
+      "shortcutName": "Altarycs",
       "language": "3082",
-      "artifactName": "Proyecta-Setup-${version}.${ext}"
+      "artifactName": "Altarycs-Setup-${version}.${ext}"
     },
-    "portable": { "artifactName": "Proyecta-Portable-${version}.${ext}" },
+    "portable": { "artifactName": "Altarycs-Portable-${version}.${ext}" },
     "linux": { "target": ["AppImage"], "category": "Video", "icon": "build/icon.png" }
   }
 }

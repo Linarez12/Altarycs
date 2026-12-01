@@ -1,7 +1,7 @@
 # Compila el instalador de Windows automáticamente en GitHub.
 # - En cada push a main: deja el instalador como "artifact" descargable de la ejecución.
 # - Al crear una etiqueta vX.Y.Z: publica un Release con el instalador y la versión portable.
-name: Compilar Proyecta
+name: Compilar Altarycs
 
 on:
   push:
@@ -36,7 +36,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
       - uses: actions/upload-artifact@v4
         with:
-          name: Proyecta-Windows
+          name: Altarycs-Windows
           path: |
             dist/*.exe
           if-no-files-found: error

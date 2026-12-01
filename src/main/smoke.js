@@ -1,5 +1,5 @@
 // Prueba automática de humo (sólo para desarrollo): recorre las vistas y guarda capturas.
-// Uso: PROYECTA_SMOKE=carpeta PROYECTA_USERDATA=/tmp/x electron . --no-sandbox
+// Uso: ALTARYCS_SMOKE=carpeta ALTARYCS_USERDATA=/tmp/x electron . --no-sandbox
 const fs = require('fs');
 const path = require('path');
 const wait = ms => new Promise(r => setTimeout(r, ms));

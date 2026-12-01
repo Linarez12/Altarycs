@@ -20,9 +20,9 @@ class Backups {
     zip.addLocalFolder(this.store.dataDir, 'data', f => !/\.(tmp|bak)$/.test(f));
     if (fs.existsSync(this.store.biblesDir)) zip.addLocalFolder(this.store.biblesDir, 'bibles');
     if (includeMedia) zip.addLocalFolder(this.store.mediaDir, 'media');
-    zip.addFile('proyecta-backup.json', Buffer.from(JSON.stringify({ app: 'Proyecta', version: 1, date: new Date().toISOString(), includeMedia })));
+    zip.addFile('altarycs-backup.json', Buffer.from(JSON.stringify({ app: 'Altarycs', version: 1, date: new Date().toISOString(), includeMedia })));
     const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-    const file = dest || path.join(this.store.backupDir, `proyecta-${label}-${stamp}.zip`);
+    const file = dest || path.join(this.store.backupDir, `altarycs-${label}-${stamp}.zip`);
     zip.writeZip(file);
     this.prune();
     return file;
@@ -43,7 +43,7 @@ class Backups {
 
   restore(file) {
     const zip = new AdmZip(file);
-    if (!zip.getEntry('proyecta-backup.json')) throw new Error('Este archivo no es un respaldo de Proyecta.');
+    if (!zip.getEntry('altarycs-backup.json')) throw new Error('Este archivo no es un respaldo de Altarycs.');
     // Antes de restaurar, guardamos el estado actual por si acaso
     this.create({ label: 'antes-de-restaurar' });
     for (const e of zip.getEntries()) {

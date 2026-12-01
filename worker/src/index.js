@@ -1,4 +1,4 @@
-// Proyecta — Worker proxy para Cloudflare Workers AI.
+// Altarycs — Worker proxy para Cloudflare Workers AI.
 // Despliegue: npx wrangler deploy   •   Clave: npx wrangler secret put APP_KEY
 // Endpoints (POST, JSON, cabecera X-App-Key):
 //   /ping      -> { ok:true }
@@ -22,7 +22,7 @@ export default {
     try { body = await request.json(); } catch {}
 
     try {
-      if (url.pathname === '/ping') return json({ ok: true, message: 'Proyecta IA listo' });
+      if (url.pathname === '/ping') return json({ ok: true, message: 'Altarycs IA listo' });
 
       if (url.pathname === '/enhance') {
         const r = await env.AI.run(body.model || DEFAULT_TEXT, {

@@ -1,4 +1,4 @@
-// Proyecta — proceso principal (Electron).
+// Altarycs — proceso principal (Electron).
 // Ventanas: Control (operador) • Proyección (salida principal) • Escenario (monitor de retorno)
 //           • Navegador integrado (letras y galerías de fondos).
 // Todo el estado "en vivo" vive aquí y se transmite a las ventanas por IPC.
@@ -20,7 +20,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const RENDERER = path.join(ROOT, 'src', 'renderer');
 const RESOURCES = app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'resources') : path.join(ROOT, 'resources');
 
-if (process.env.PROYECTA_USERDATA) app.setPath('userData', process.env.PROYECTA_USERDATA); // pruebas / modo portable
+if (process.env.ALTARYCS_USERDATA) app.setPath('userData', process.env.ALTARYCS_USERDATA); // pruebas / modo portable
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 protocol.registerSchemesAsPrivileged([
@@ -95,7 +95,7 @@ function bgColor() { return nativeTheme.shouldUseDarkColors ? '#0f141c' : '#f4f6
 
 function createControl() {
   win.control = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 1100, minHeight: 680, show: false, title: 'Proyecta',
+    width: 1440, height: 900, minWidth: 1100, minHeight: 680, show: false, title: 'Altarycs',
     backgroundColor: bgColor(), icon: path.join(ROOT, 'build', 'icon.png'),
     webPreferences: commonPrefs()
   });
@@ -104,7 +104,7 @@ function createControl() {
   win.control.once('ready-to-show', () => { win.control.maximize(); win.control.show(); });
   win.control.on('close', e => {
     if (win.output || win.stage) {
-      const r = dialog.showMessageBoxSync(win.control, { type: 'question', buttons: ['Cerrar todo', 'Cancelar'], defaultId: 1, cancelId: 1, title: 'Proyecta', message: '¿Cerrar Proyecta? La proyección está abierta.' });
+      const r = dialog.showMessageBoxSync(win.control, { type: 'question', buttons: ['Cerrar todo', 'Cancelar'], defaultId: 1, cancelId: 1, title: 'Altarycs', message: '¿Cerrar Altarycs? La proyección está abierta.' });
       if (r === 1) { e.preventDefault(); return; }
     }
   });
@@ -133,7 +133,7 @@ function createOutput(role) {
   const w = new BrowserWindow({
     x: b.x, y: b.y, width: fullscreen ? b.width : 960, height: fullscreen ? b.height : 540,
     frame: !fullscreen, fullscreen, show: false, backgroundColor: '#000000', autoHideMenuBar: true,
-    title: role === 'stage' ? 'Proyecta — Escenario' : 'Proyecta — Proyección', skipTaskbar: fullscreen,
+    title: role === 'stage' ? 'Altarycs — Escenario' : 'Altarycs — Proyección', skipTaskbar: fullscreen,
     webPreferences: commonPrefs({ backgroundThrottling: false })
   });
   w.removeMenu();
@@ -165,7 +165,7 @@ function openWeb(url, mode) {
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
   if (!win.web) {
     win.web = new BrowserWindow({
-      width: 1200, height: 820, title: 'Proyecta — Navegador', autoHideMenuBar: true, backgroundColor: '#ffffff',
+      width: 1200, height: 820, title: 'Altarycs — Navegador', autoHideMenuBar: true, backgroundColor: '#ffffff',
       webPreferences: { preload: path.join(__dirname, '..', 'preload', 'web-preload.js'), partition: 'persist:web', contextIsolation: true, sandbox: true, spellcheck: false }
     });
     win.web.removeMenu();
@@ -174,14 +174,14 @@ function openWeb(url, mode) {
     wc.setWindowOpenHandler(({ url }) => { wc.loadURL(url); return { action: 'deny' }; });
     wc.on('context-menu', (_e, p) => {
       const items = [];
-      if ((p.mediaType === 'image' || p.mediaType === 'video') && p.srcURL) items.push({ label: '➕ Agregar a mis fondos de Proyecta', click: () => wc.downloadURL(p.srcURL) });
+      if ((p.mediaType === 'image' || p.mediaType === 'video') && p.srcURL) items.push({ label: '➕ Agregar a mis fondos de Altarycs', click: () => wc.downloadURL(p.srcURL) });
       if (p.selectionText) items.push({ label: '🎵 Importar texto seleccionado como canción', click: () => sendLyrics({ title: wc.getTitle(), text: p.selectionText, url: wc.getURL() }) });
       items.push({ label: '← Atrás', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() });
       items.push({ label: 'Recargar', click: () => wc.reload() });
       Menu.buildFromTemplate(items).popup();
     });
     session.fromPartition('persist:web').on('will-download', (_e, item) => {
-      const tmp = path.join(os.tmpdir(), 'proyecta-' + Date.now() + '-' + item.getFilename().replace(/[^\w.-]/g, '_'));
+      const tmp = path.join(os.tmpdir(), 'altarycs-' + Date.now() + '-' + item.getFilename().replace(/[^\w.-]/g, '_'));
       item.setSavePath(tmp);
       item.once('done', async (_ev, state) => {
         if (state !== 'completed') return;
@@ -293,7 +293,7 @@ const api = {
   'songs.parse': text => parseLyrics(text),
   'songs.history': () => store.all('history').slice(0, 500),
   'songs.exportJson': async () => {
-    const r = await dialog.showSaveDialog(win.control, { defaultPath: 'canciones-proyecta.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
+    const r = await dialog.showSaveDialog(win.control, { defaultPath: 'canciones-altarycs.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
     if (r.canceled) return null;
     fs.writeFileSync(r.filePath, JSON.stringify(store.all('songs'), null, 1)); return r.filePath;
   },
@@ -384,7 +384,7 @@ const api = {
   'backup.list': () => backups.list().map(({ file, ...b }) => b),
   'backup.create': opts => path.basename(backups.create(opts || {})),
   'backup.export': async opts => {
-    const r = await dialog.showSaveDialog(win.control, { defaultPath: `proyecta-respaldo-${new Date().toISOString().slice(0, 10)}.zip`, filters: [{ name: 'Respaldo', extensions: ['zip'] }] });
+    const r = await dialog.showSaveDialog(win.control, { defaultPath: `altarycs-respaldo-${new Date().toISOString().slice(0, 10)}.zip`, filters: [{ name: 'Respaldo', extensions: ['zip'] }] });
     if (r.canceled) return null;
     return backups.create({ ...(opts || {}), dest: r.filePath });
   },
@@ -444,7 +444,7 @@ app.whenReady().then(() => {
 
   createControl();
   applyRemote();
-  if (process.env.PROYECTA_SMOKE) require('./smoke').run({ win, api, live, store, createOutput, toggleOutput, dir: process.env.PROYECTA_SMOKE });
+  if (process.env.ALTARYCS_SMOKE) require('./smoke').run({ win, api, live, store, createOutput, toggleOutput, dir: process.env.ALTARYCS_SMOKE });
   setTimeout(() => { try { backups.autoDaily(); } catch (e) { console.error('Respaldo automático:', e.message); } }, 8000);
   // Vencimiento de alertas temporizadas (el temporizador lo dibuja cada ventana con su propio reloj).
   setInterval(() => {

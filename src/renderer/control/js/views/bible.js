@@ -77,7 +77,7 @@ export async function render(root) {
         renderVerses(); updatePreview();
       },
       ondblclick: () => { st.selected = new Set([v.verse]); project(); } }, h('b', v.verse), h('span', v.text)));
-    selInfo.textContent = st.selected.size ? `${st.selected.size} versículo(s) seleccionados — Shift+clic para un rango, Ctrl+clic para sueltos` : 'Clic para seleccionar • Shift+clic rango • doble clic proyecta';
+    selInfo.textContent = st.selected.size ? `${st.selected.size} versículo(s) seleccionados — Shift+clic para un rango, Ctrl+clic para sueltos` : 'Clic para seleccionar • Shift+clic rango • doble clic altarycs';
   }
 
   function renderResults(q) {

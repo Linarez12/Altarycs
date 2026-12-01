@@ -136,14 +136,14 @@ export async function render(root) {
     const sources = S.settings.lyricSources.filter(s => s.enabled);
     modal('Buscar letra en internet', h('div',
       h('label.field', h('span', '¿Qué canción buscás?'), input),
-      h('div.hint', 'Se abrirá el navegador integrado. Cuando veas la letra, presioná el botón azul "Importar esta letra a Proyecta" (o seleccioná el texto y clic derecho).'),
+      h('div.hint', 'Se abrirá el navegador integrado. Cuando veas la letra, presioná el botón azul "Importar esta letra a Altarycs" (o seleccioná el texto y clic derecho).'),
       h('div.col', sources.map(s => btn(s.name, { icon: 'globe', onClick: () => { if (!input.value.trim()) return; call('web.open', s.url.replace('{q}', encodeURIComponent(input.value.trim())), 'lyrics'); } }))),
       h('div.hint', 'Podés agregar o editar estos sitios en Configuración → Fuentes web.')));
   }
 
   function fromUrl() {
     const url = h('input.input', { placeholder: 'https://…' });
-    modal('Importar letra desde una página web', h('div', h('label.field', h('span', 'Dirección (URL) de la página con la letra'), url), h('div.hint', 'Proyecta descarga la página, detecta la letra y la separa en estrofas. Revisala antes de guardar.')), {
+    modal('Importar letra desde una página web', h('div', h('label.field', h('span', 'Dirección (URL) de la página con la letra'), url), h('div.hint', 'Altarycs descarga la página, detecta la letra y la separa en estrofas. Revisala antes de guardar.')), {
       actions: [{ label: 'Cancelar' }, { label: 'Importar', kind: 'primary', icon: 'download', onClick: async () => {
         try { const html = await call('web.fetch', url.value.trim()); const r = extractLyricsFromHtml(html); openImported({ title: r.title, text: r.text, url: url.value }); }
         catch (e) { toast('No se pudo leer la página: ' + e.message, 'error'); return false; }

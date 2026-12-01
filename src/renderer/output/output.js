@@ -2,7 +2,7 @@
 import { createStage, fmtClock } from 'app://ui/shared/render.js';
 
 const role = new URLSearchParams(location.search).get('role') || 'output';
-const api = window.proyecta;
+const api = window.altarycs;
 let snap = null;
 let handle = () => {};
 

@@ -51,7 +51,7 @@ export async function render(root) {
             h('li', 'En Holyrics: menú Archivo → Respaldo / Backup → Crear respaldo (genera un .zip).'),
             h('li', 'O en Canciones → Exportar → "Holyrics File JSON" (el formato más completo para letras).'),
             h('li', 'La carpeta de datos suele estar donde instalaste Holyrics, dentro de "files".'),
-            h('li', 'Antes de importar, Proyecta te muestra un reporte con todo lo que encontró.'))));
+            h('li', 'Antes de importar, Altarycs te muestra un reporte con todo lo que encontró.'))));
     } else if (st.step === 2) {
       if (st.busy || !st.summary) { main.append(h('div.row', h('div.spinner'), h('span', 'Analizando respaldo…'))); return; }
       const s = st.summary;
@@ -62,13 +62,13 @@ export async function render(root) {
         h('h3', 'Reporte previo de migración'),
         h('p.small.muted', st.paths.map(p => p.split(/[\\/]/).pop()).join(', ')),
         h('div.grid2',
-          h('div.card', row('Archivos revisados', s.files, 'folder'), row('Canciones detectadas', s.songs, 'music'), row('Ya existen en Proyecta', s.duplicates, 'copy'),
+          h('div.card', row('Archivos revisados', s.files, 'folder'), row('Canciones detectadas', s.songs, 'music'), row('Ya existen en Altarycs', s.duplicates, 'copy'),
             row('Listas de reproducción', s.playlists, 'list'), row('Imágenes', s.mediaImages, 'image'), row('Videos', s.mediaVideos, 'play')),
           h('div.card',
             h('label.field', h('span', 'Si una canción ya existe'), modeSel),
             h('label.check', h('input', { type: 'checkbox', checked: st.importMedia, onchange: e => st.importMedia = e.target.checked }), 'Importar imágenes y videos como fondos'),
             h('label.check', h('input', { type: 'checkbox', checked: st.importPlaylists, onchange: e => st.importPlaylists = e.target.checked }), 'Importar listas de reproducción'),
-            h('p.hint', 'Se creará un respaldo automático de Proyecta antes de modificar algo.'))),
+            h('p.hint', 'Se creará un respaldo automático de Altarycs antes de modificar algo.'))),
         s.sample.length ? h('div.card', { style: { marginTop: '12px' } }, h('h3', 'Muestra'), h('div.list', s.sample.map(x => h('div.li', icon('music', 14), h('div.t', h('b', x.title), h('small', `${x.artist || '—'} · ${x.sections} secciones`)))))) : null,
         s.unknownCount || s.warnings.length ? h('div.card', { style: { marginTop: '12px', borderColor: 'var(--warn)' } },
           h('h3', icon('bell', 16), `Avisos (${s.warnings.length}) y archivos no reconocidos (${s.unknownCount})`),

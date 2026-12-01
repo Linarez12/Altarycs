@@ -84,7 +84,7 @@ export async function render(root) {
       const query = h('input.input', { placeholder: 'Qué buscás: adoración, montañas, cruz, partículas…', value: 'worship background' });
       body.append(
         h('div.card', h('h3', icon('globe', 17), 'Buscar fondos gratis en internet'),
-          h('p.hint', 'Se abre el navegador integrado. Para agregar: clic derecho sobre la imagen o video → "Agregar a mis fondos de Proyecta", o usá el botón de descarga del sitio (se agrega solo). Revisá la licencia de cada sitio.'),
+          h('p.hint', 'Se abre el navegador integrado. Para agregar: clic derecho sobre la imagen o video → "Agregar a mis fondos de Altarycs", o usá el botón de descarga del sitio (se agrega solo). Revisá la licencia de cada sitio.'),
           h('div.row', query),
           h('div.row.wrap', { style: { marginTop: '10px' } }, S.settings.backgroundSources.filter(s => s.enabled).map(s => btn(s.name, { icon: 'globe', onClick: () => call('web.open', s.url.replace('{q}', encodeURIComponent(query.value.trim() || 'background')), 'backgrounds') })))),
         h('div.card', { style: { marginTop: '12px' } }, h('h3', icon('link', 17), 'Agregar desde un enlace directo'),

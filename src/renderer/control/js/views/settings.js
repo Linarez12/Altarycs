@@ -30,7 +30,7 @@ export async function render(root) {
   function renderProvider() {
     providerBox.innerHTML = '';
     if (S.settings.ai.provider === 'worker') providerBox.append(
-      field('URL de tu Worker', h('input.input', { value: S.settings.ai.workerUrl || '', placeholder: 'https://proyecta-ia.tu-usuario.workers.dev', onchange: e => set({ ai: { workerUrl: e.target.value.trim() } }) })),
+      field('URL de tu Worker', h('input.input', { value: S.settings.ai.workerUrl || '', placeholder: 'https://altarycs-ia.tu-usuario.workers.dev', onchange: e => set({ ai: { workerUrl: e.target.value.trim() } }) })),
       field('Clave de la app (APP_KEY)', workerKey, 'El token de Cloudflare queda guardado en Cloudflare, no en esta PC. Instrucciones en la carpeta /worker del proyecto.'));
     else providerBox.append(
       field('Account ID', h('input.input', { value: S.settings.ai.accountId || '', placeholder: '32 caracteres hexadecimales', onchange: e => set({ ai: { accountId: e.target.value.trim() } }) })),
@@ -64,7 +64,7 @@ export async function render(root) {
       h('div.grid2',
         field('Puerto', h('input.input', { type: 'number', value: S.settings.remote.port, onchange: async e => { await set({ remote: { port: Number(e.target.value) || 7070 } }); setTimeout(renderRemote, 300); } })),
         field('PIN de acceso', h('input.input', { value: S.settings.remote.pin || '', maxlength: 6, onchange: async e => { await set({ remote: { pin: e.target.value.replace(/\D/g, '') } }); renderRemote(); } }))),
-      r.running ? h('div', h('span.pill.ok', '● Activo'), h('p.small', 'Abrí en el navegador del celular:'), ...r.urls.map(u => h('div', h('code', { style: { fontSize: '15px', fontWeight: 700 } }, u))), h('p.hint', `PIN: ${r.pin || '(sin PIN)'} • Si no conecta, permití "Proyecta" en el Firewall de Windows (redes privadas).`)) : h('p.hint', 'Desactivado.'));
+      r.running ? h('div', h('span.pill.ok', '● Activo'), h('p.small', 'Abrí en el navegador del celular:'), ...r.urls.map(u => h('div', h('code', { style: { fontSize: '15px', fontWeight: 700 } }, u))), h('p.hint', `PIN: ${r.pin || '(sin PIN)'} • Si no conecta, permití "Altarycs" en el Firewall de Windows (redes privadas).`)) : h('p.hint', 'Desactivado.'));
   }
 
   root.appendChild(h('div.scroll', { style: { height: '100%' } }, h('div.settings-wrap',
@@ -107,10 +107,11 @@ export async function render(root) {
     card('backup', 'database', 'Respaldos automáticos',
       check(s.autoBackupDaily, 'Crear un respaldo automático cada día al abrir el programa', v => set({ autoBackupDaily: v })),
       field('Cantidad de respaldos automáticos a conservar', select(s.maxBackups, [[5, '5'], [10, '10'], [15, '15'], [30, '30']], v => set({ maxBackups: Number(v) })))),
-    card('about', 'live', 'Acerca de Proyecta',
+    card('about', 'live', 'Acerca de Altarycs',
+      h('img.about-logo', { src: 'app://ui/assets/logo-altarycs.png', alt: 'Altarycs — Proyección y Letras en Vivo' }),
       h('p.small', `Versión ${info.version} · Electron ${info.electron} · ${info.platform}`),
       h('p.small.muted', 'Datos guardados en: ', h('code', info.userData)),
-      h('p.small.muted', 'Optimizado para PCs con 8 GB de RAM: miniaturas livianas, un solo video decodificado a la vez, sin procesos en segundo plano innecesarios. Si la proyección se ve negra o con parpadeos, ejecutá Proyecta con el parámetro --no-gpu.'),
+      h('p.small.muted', 'Optimizado para PCs con 8 GB de RAM: miniaturas livianas, un solo video decodificado a la vez, sin procesos en segundo plano innecesarios. Si la proyección se ve negra o con parpadeos, ejecutá Altarycs con el parámetro --no-gpu.'),
       h('p.small.muted', 'Biblias incluidas: Reina-Valera 1909 y King James Version (dominio público).')))));
 
   renderProvider(); renderRemote();

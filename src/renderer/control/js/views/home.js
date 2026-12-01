@@ -118,7 +118,7 @@ export async function render(root) {
           title: s.title, sub: s.artist, active: S.preview?.spec?.kind === 'song' && S.preview.spec.id === s.id,
           onclick: () => setPreview({ kind: 'song', id: s.id }), ondblclick: () => sendLive({ kind: 'song', id: s.id }),
           onadd: () => addToPlaylist({ type: 'song', refId: s.id }),
-          draggable: true, ondragstart: e => e.dataTransfer.setData('text/proyecta', JSON.stringify({ type: 'song', refId: s.id }))
+          draggable: true, ondragstart: e => e.dataTransfer.setData('text/altarycs', JSON.stringify({ type: 'song', refId: s.id }))
         }));
       }
     } else if (S.libraryTab === 'bible') {
@@ -147,7 +147,7 @@ export async function render(root) {
         title: p.title, sub: `${p.slides?.length || 0} diapositivas`, thumb: icon('slides', 15), active: S.preview?.spec?.id === p.id,
         onclick: () => setPreview({ kind: 'presentation', id: p.id }), ondblclick: () => sendLive({ kind: 'presentation', id: p.id }),
         onadd: () => addToPlaylist({ type: 'presentation', refId: p.id }),
-        draggable: true, ondragstart: e => e.dataTransfer.setData('text/proyecta', JSON.stringify({ type: 'presentation', refId: p.id }))
+        draggable: true, ondragstart: e => e.dataTransfer.setData('text/altarycs', JSON.stringify({ type: 'presentation', refId: p.id }))
       }));
     }
   }
@@ -170,7 +170,7 @@ export async function render(root) {
       const thumbMedia = it.type === 'media' ? mediaById(it.refId) : bgFor(song || S.data.presentations.find(p => p.id === it.refId) || {});
       const row = h('div.li', { class: (onAir ? 'on-air ' : '') + (isPrev ? 'sel' : ''), draggable: true, tabindex: 0,
         onclick: () => setPreview(spec), ondblclick: () => sendLive(spec),
-        ondragstart: e => e.dataTransfer.setData('text/proyecta-idx', String(i)),
+        ondragstart: e => e.dataTransfer.setData('text/altarycs-idx', String(i)),
         ondragover: e => { e.preventDefault(); row.classList.add('drag-over'); }, ondragleave: () => row.classList.remove('drag-over'),
         ondrop: e => { e.preventDefault(); e.stopPropagation(); row.classList.remove('drag-over'); dropOn(e, i); } },
         h('span.num', i + 1), h('div.thumb', { style: bgStyle(thumbMedia) }),
@@ -187,8 +187,8 @@ export async function render(root) {
   function removeAt(i) { const pl = playlist(); pl.items.splice(i, 1); savePl(pl); }
   function dropOn(e, index) {
     const pl = playlist();
-    const from = e.dataTransfer.getData('text/proyecta-idx');
-    const data = e.dataTransfer.getData('text/proyecta');
+    const from = e.dataTransfer.getData('text/altarycs-idx');
+    const data = e.dataTransfer.getData('text/altarycs');
     if (from !== '') { const [it] = pl.items.splice(Number(from), 1); pl.items.splice(index > Number(from) ? index - 1 : index, 0, it); }
     else if (data) pl.items.splice(index, 0, { id: 'it' + Math.random().toString(36).slice(2, 9), ...JSON.parse(data) });
     else return;

@@ -1,5 +1,5 @@
 // Convierte Biblias de dominio público (formato scrollmapper/bible_databases) al
-// formato compacto de Proyecta. Uso: node scripts/build-bibles.js <SpaRV.json> <KJV.json>
+// formato compacto de Altarycs. Uso: node scripts/build-bibles.js <SpaRV.json> <KJV.json>
 const fs = require('fs');
 const path = require('path');
 const { parseJsonBible, normalizeBooks, serializeBible } = require('../src/main/bible');

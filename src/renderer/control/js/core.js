@@ -1,6 +1,6 @@
 // Utilidades de la interfaz de control: creación de elementos, íconos, estado global,
 // avisos (toasts), ventanas modales y llamadas al proceso principal.
-export const api = window.proyecta;
+export const api = window.altarycs;
 export const call = (m, ...a) => api.call(m, ...a);
 
 // Estado compartido por todas las vistas

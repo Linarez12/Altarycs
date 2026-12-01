@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <meta name="theme-color" content="#0d1219">
-<title>Proyecta — Control remoto</title>
+<title>Altarycs — Control remoto</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin: 0; font: 15px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; background: #0d1219; color: #e7ecf3; }
@@ -28,11 +28,11 @@
 </head>
 <body>
 <div id="login" hidden>
-  <h2>Proyecta</h2><p>Ingresá el PIN que aparece en Configuración → Control remoto.</p>
+  <h2>Altarycs</h2><p>Ingresá el PIN que aparece en Configuración → Control remoto.</p>
   <input id="pin" inputmode="numeric" maxlength="6" autocomplete="off"><button class="big" style="width:100%" onclick="savePin()">Entrar</button>
 </div>
 <div id="app" hidden>
-  <header><span class="timer" id="timer"></span><b id="title">Proyecta</b><small id="pos">Conectando…</small></header>
+  <header><span class="timer" id="timer"></span><b id="title">Altarycs</b><small id="pos">Conectando…</small></header>
   <div class="nav"><button class="big" onclick="cmd({action:'prev'})">◀ Anterior</button><button class="big" onclick="cmd({action:'next'})">Siguiente ▶</button></div>
   <div class="bar">
     <button id="b-black" onclick="cmd({action:'black'})">Negro</button>
@@ -45,10 +45,10 @@
   <h3>Lista del servicio</h3><div class="list" id="playlist"></div>
 </div>
 <script>
-  let pin = localStorage.getItem('proyecta-pin') || '';
+  let pin = localStorage.getItem('altarycs-pin') || '';
   let state = null, es = null;
   const $ = id => document.getElementById(id);
-  function savePin() { pin = $('pin').value.trim(); localStorage.setItem('proyecta-pin', pin); start(); }
+  function savePin() { pin = $('pin').value.trim(); localStorage.setItem('altarycs-pin', pin); start(); }
   async function cmd(c) { const r = await fetch('/api/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pin': pin }, body: JSON.stringify(c) }); if (r.status === 401) showLogin(); }
   function sendAlert() { const t = $('alert').value.trim(); cmd({ action: 'alert', alert: t ? { text: t, seconds: 30 } : null }); $('alert').value = ''; }
   function showLogin() { $('login').hidden = false; $('app').hidden = true; es && es.close(); }

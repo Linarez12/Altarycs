@@ -1,4 +1,4 @@
-/* Proyecta — interfaz de control. Modo oscuro (predeterminado) y claro con variables CSS. */
+/* Altarycs — interfaz de control. Modo oscuro (predeterminado) y claro con variables CSS. */
 :root, [data-theme="dark"] {
   --bg: #0d1219; --panel: #141b26; --panel2: #1a2230; --panel3: #212b3b; --border: #253042; --border2: #2f3b50;
   --text: #e7ecf3; --muted: #8b97aa; --faint: #5d6b80;
@@ -30,7 +30,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #statusbar .sp { flex: 1; }
 
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; margin-right: 10px; min-width: 176px; }
-.brand .logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), var(--aqua)); display: grid; place-items: center; color: #fff; }
+.brand-sym { width: 36px; height: 36px; object-fit: contain; flex: none; background: #fff; border-radius: 9px; padding: 4px; box-shadow: 0 0 0 1px var(--border); }
+.brand span { display: flex; flex-direction: column; line-height: 1.1; } .brand b { font-size: 17px; letter-spacing: .01em; } .brand small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
+.about-logo { max-width: 340px; width: 100%; padding: 14px 18px; border-radius: 12px; background: #fff; }
 .tb-sep { width: 1px; align-self: stretch; margin: 12px 4px; background: var(--border); }
 .tb-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 66px; height: 46px; padding: 0 8px; border: 1px solid transparent; background: transparent; border-radius: 9px; cursor: pointer; color: var(--muted); font-size: 11.5px; }
 .tb-btn:hover { background: var(--panel3); color: var(--text); }
@@ -207,6 +209,7 @@ input[type=range] { accent-color: var(--accent); width: 100%; } input[type=color
 .drop-overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(47,128,255,.18); border: 4px dashed var(--accent); font-size: 22px; font-weight: 700; color: var(--accent); pointer-events: none; }
 
 @media (max-width: 1360px) {
+  .brand small { display: none; }
   #app { grid-template-columns: 62px 1fr; }
   .nav-item span, .brand span { display: none; } .brand { min-width: 44px; }
   .home { grid-template-columns: 240px 250px minmax(380px, 1fr) 260px; }

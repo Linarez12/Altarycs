@@ -9,7 +9,7 @@ function findLyrics() {
   const cands = [...document.querySelectorAll('[class*="lyric" i],[id*="lyric" i],[class*="letra" i],[id*="letra" i],.cnt-letra,pre,article,div,p')];
   let best = null, score = 0;
   for (const el of cands) {
-    if (el.closest('#proyecta-bar')) continue;
+    if (el.closest('#altarycs-bar')) continue;
     const brs = el.querySelectorAll(':scope > br, :scope > p, :scope > span > br').length;
     const hint = /lyric|letra/i.test((el.className || '') + ' ' + (el.id || '')) ? 15 : 0;
     const txt = el.innerText || '';
@@ -22,13 +22,13 @@ function findLyrics() {
 
 function render() {
   if (!document.body) return;
-  document.getElementById('proyecta-bar')?.remove();
+  document.getElementById('altarycs-bar')?.remove();
   const bar = document.createElement('div');
-  bar.id = 'proyecta-bar';
+  bar.id = 'altarycs-bar';
   bar.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;gap:8px;font:600 14px Segoe UI,Arial,sans-serif;';
   const btn = (label, bg, fn) => { const b = document.createElement('button'); b.textContent = label; b.style.cssText = `border:0;border-radius:10px;padding:10px 14px;color:#fff;background:${bg};cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.35)`; b.onclick = fn; bar.appendChild(b); };
   btn('←', '#334155', () => history.back());
-  if (mode === 'lyrics') btn('🎵 Importar esta letra a Proyecta', '#2f80ff', () => {
+  if (mode === 'lyrics') btn('🎵 Importar esta letra a Altarycs', '#2f80ff', () => {
     const text = findLyrics();
     if (!text) { alert('No encontré la letra. Seleccioná el texto con el mouse y volvé a presionar.'); return; }
     ipcRenderer.send('web:lyrics', { title: document.title, text, url: location.href });

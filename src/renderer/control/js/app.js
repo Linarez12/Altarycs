@@ -58,7 +58,7 @@ function renderTopbar() {
   tb.innerHTML = '';
   const tbtn = (label, ic, on, onclick, extra = '', title) => h('button.tb-btn', { class: (on ? 'on ' : '') + extra, onclick, title: title || label }, icon(ic, 20), h('span', label));
   tb.append(
-    h('div.brand', h('div.logo', icon('live', 18)), h('span', 'Proyecta')),
+    h('div.brand', { title: 'Altarycs — Proyección y Letras en Vivo' }, h('img.brand-sym', { src: 'app://ui/assets/simbolo.png', alt: '' }), h('span', h('b', 'Altarycs'), h('small', 'Proyección y Letras en Vivo'))),
     tbtn('Proyección', 'monitor', S.windows.output, () => call('windows.toggle', 'output').then(w => { S.windows = w; renderTopbar(); }), '', 'Abrir/cerrar la proyección principal'),
     tbtn('Escenario', 'stage', S.windows.stage, () => call('windows.toggle', 'stage').then(w => { S.windows = w; renderTopbar(); }), '', 'Monitor de retorno para músicos y predicador'),
     h('div.tb-sep'),
