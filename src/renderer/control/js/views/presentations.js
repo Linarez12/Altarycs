@@ -1,6 +1,7 @@
 // Vista "Presentaciones": placas de anuncios, bienvenida, ofrenda, eventos (título + texto + fondo).
 import { S, call, h, icon, btn, toast, on, reloadData, confirmDialog, mediaById } from '../core.js';
 import { addToPlaylist, sendLive, snapFor, bgStyle } from './home.js';
+import { bgButton } from '../bg-picker.js';
 import { createStage } from 'app://ui/shared/render.js';
 
 export async function render(root) {
@@ -30,10 +31,10 @@ export async function render(root) {
     const sl = () => current.slides[slideIdx];
     const tIn = h('input.input', { oninput: e => { sl().title = e.target.value; refresh(); } });
     const bIn = h('textarea.input', { rows: 5, oninput: e => { sl().body = e.target.value; refresh(); } });
-    const bgSel = h('select.input', { onchange: e => { sl().bgId = e.target.value || null; refresh(); } });
+    const bgSel = h('div');
     function fields() {
       tIn.value = sl()?.title || ''; bIn.value = sl()?.body || '';
-      bgSel.innerHTML = ''; bgSel.append(h('option', { value: '' }, 'Fondo de la presentación / tema'), ...S.data.media.filter(m => m.role !== 'logo').map(m => h('option', { value: m.id, selected: sl()?.bgId === m.id }, m.name)));
+      bgSel.innerHTML = ''; bgSel.append(bgButton({ value: sl()?.bgId || null, noneLabel: 'Fondo de la presentación / tema', onChange: id => { sl().bgId = id || null; refresh(); } }));
     }
     function refresh() {
       stage.update(snapFor(item(), slideIdx));

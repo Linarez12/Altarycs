@@ -279,8 +279,8 @@ function liveCommand(cmd) {
     }
     case 'editSlide': return editLiveSlide(cmd.text);
     case 'go': return live.go(cmd.index);
-    case 'next': return live.next();
-    case 'prev': return live.prev();
+    case 'next': return bibleChapterStep(1) || live.next();
+    case 'prev': return bibleChapterStep(-1) || live.prev();
     case 'black': return live.toggle('blackout', cmd.value);
     case 'clearText': return live.toggle('clearText', cmd.value);
     case 'logo': return live.toggle('logo', cmd.value);
@@ -298,6 +298,26 @@ function liveCommand(cmd) {
     }
     default: throw new Error('Comando desconocido: ' + cmd.action);
   }
+}
+
+// Lectura bíblica continua: al pasar del último versículo se abre el capítulo siguiente (y al revés)
+function bibleChapterStep(d) {
+  const s = live.state, it = s.item;
+  if (!it || it.kind !== 'bible' || !it.whole || s.auto?.running) return false;
+  const last = it.slides.length - 1;
+  if ((d > 0 && s.index < last) || (d < 0 && s.index > 0)) return false;
+  const books = bibles.books(it.primary);
+  let book = it.book, chapter = it.chapter + d;
+  if (chapter < 1) { book--; if (book < 0) return false; chapter = books[book]?.chapters || 1; }
+  else if (chapter > (books[book]?.chapters || 0)) { book++; if (book >= books.length) return false; chapter = 1; }
+  const spec = { kind: 'bible', book, chapter, primary: it.primary, secondary: it.secondary };
+  const next = buildItem(spec);
+  if (!next) return false;
+  const keepClear = s.clearText;
+  live.show(next, d > 0 ? 0 : next.slides.length - 1);
+  if (keepClear) live.toggle('clearText', true);
+  addHistory(next);
+  return true;
 }
 
 // Edición en tiempo real de la diapositiva que está al aire

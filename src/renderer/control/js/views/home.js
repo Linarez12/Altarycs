@@ -111,10 +111,29 @@ export async function render(root) {
       libTabs.appendChild(h('button.tab', { class: S.libraryTab === id ? 'active' : '', onclick: () => { S.libraryTab = id; S._focusBibleSearch = id === 'bible'; renderLibTabs(); renderLibrary(); } }, label));
   }
 
-  function songMatches(s, q) {
-    if (!q) return true;
-    if (!s._n) s._n = norm(s.title + ' ' + (s.artist || '') + ' ' + (s.tags || []).join(' ')), s._l = norm((s.sections || []).map(x => x.text).join(' '));
-    return q.split(' ').every(w => s._n.includes(w) || s._l.includes(w));
+  // Puntaje de búsqueda: título > artista/etiquetas > letra (en la letra sólo cuenta el inicio de palabra,
+  // así "niña" no encuentra "camina"). Devuelve 0 si no coincide.
+  function songScore(s, q) {
+    if (!q) return 1;
+    if (s._t === undefined) {
+      s._t = norm(s.title); s._a = norm((s.artist || '') + ' ' + (s.tags || []).join(' '));
+      s._l = ' ' + norm((s.sections || []).map(x => x.text).join(' ')).replace(/[^a-z0-9ñ]+/g, ' ') + ' ';
+    }
+    const words = q.split(' ').filter(Boolean);
+    let score = 0;
+    if (s._t.startsWith(q)) score += 100; else if (s._t.includes(q)) score += 60;
+    for (const w of words) {
+      if (s._t.includes(w)) score += 10;
+      else if (s._a.includes(w)) score += 6;
+      else if (s._l.includes(' ' + w)) score += 2;
+      else return 0;
+    }
+    return score;
+  }
+  function lyricSnippet(s, q) {
+    const w = q.split(' ')[0];
+    for (const sec of s.sections || []) for (const line of String(sec.text || '').split('\n')) if ((' ' + norm(line).replace(/[^a-z0-9ñ]+/g, ' ')).includes(' ' + w)) return '“' + line.trim().slice(0, 60) + '”';
+    return '';
   }
 
   function liRow({ title, sub, active, onclick, ondblclick, onadd, draggable, ondragstart, thumb, fav }) {
@@ -128,6 +147,11 @@ export async function render(root) {
   }
 
   async function renderLibrary() {
+    // Al redibujar se conserva el foco y el cursor del buscador (si no, se "deselecciona" al escribir)
+    const keepFocus = document.activeElement === search ? [search.selectionStart, search.selectionEnd] : null;
+    try { await renderLibraryInner(); } finally { if (keepFocus && search.isConnected) { search.focus(); try { search.setSelectionRange(...keepFocus); } catch {} } }
+  }
+  async function renderLibraryInner() {
     libList.innerHTML = '';
     libTools.innerHTML = '';
     const q = norm(S.librarySearch).trim();
@@ -138,11 +162,13 @@ export async function render(root) {
       groupSel.append(h('option', { value: '' }, 'Todos los grupos'), ...groups.map(x => h('option', { value: x }, x)));
       groupSel.value = groups.includes(g) ? g : '';
       libTools.append(h('div.search', icon('search', 15), search), h('div.row', groupSel, btn('Nueva', { icon: 'plus', kind: 'sm', onClick: () => window.__go('songs', { songId: 'new' }) })));
-      const list = S.data.songs.filter(s => (!groupSel.value || s.group === groupSel.value) && songMatches(s, q)).sort((a, b) => a.title.localeCompare(b.title, 'es'));
+      const scored = S.data.songs.filter(s => !groupSel.value || s.group === groupSel.value).map(s => [s, songScore(s, q)]).filter(x => x[1] > 0);
+      scored.sort((a, b) => b[1] - a[1] || a[0].title.localeCompare(b[0].title, 'es'));
+      const list = scored.map(x => x[0]);
       if (!list.length) libList.appendChild(h('div.empty', S.data.songs.length ? 'Sin resultados' : 'Aún no hay canciones. Creá una o importá tu respaldo de Holyrics.'));
       for (const s of list.slice(0, 400)) {
         libList.appendChild(liRow({
-          title: s.title, sub: s.artist, active: S.preview?.spec?.kind === 'song' && S.preview.spec.id === s.id,
+          title: s.title, sub: q && !norm(s.title + ' ' + (s.artist || '')).includes(q.split(' ')[0]) ? lyricSnippet(s, q) || s.artist : s.artist, active: S.preview?.spec?.kind === 'song' && S.preview.spec.id === s.id,
           onclick: () => setPreview({ kind: 'song', id: s.id }), ondblclick: () => sendLive({ kind: 'song', id: s.id }),
           onadd: () => addToPlaylist({ type: 'song', refId: s.id }), fav: { type: 'song', refId: s.id, title: s.title },
           draggable: true, ondragstart: e => e.dataTransfer.setData('text/altarycs', JSON.stringify({ type: 'song', refId: s.id }))
@@ -254,6 +280,7 @@ export async function render(root) {
         onAir ? h('span.rec', { title: 'En vivo' }) : null,
         h('div.acts',
           h('button.icon-btn', { title: 'Favorito', class: isFavorite(it) ? 'on' : '', onclick: e => { e.stopPropagation(); toggleFavorite({ type: it.type, refId: it.refId, ref: it.ref, text: it.text, title: itemTitle(it) }); } }, icon('star', 15)),
+          it.type === 'media' && ['video', 'image'].includes(mediaById(it.refId)?.type) ? h('button.icon-btn', { title: 'Usar como fondo (la letra y los versículos se ven encima)', onclick: e => { e.stopPropagation(); L({ action: 'background', id: it.refId }); toast('Fondo aplicado', 'ok', 1200); } }, icon('image', 15)) : null,
           h('button.icon-btn', { title: 'Subir', onclick: e => { e.stopPropagation(); move(i, -1); } }, icon('up', 15)),
           h('button.icon-btn', { title: 'Quitar', onclick: e => { e.stopPropagation(); removeAt(i); } }, icon('trash', 15))));
       plList.appendChild(row);
@@ -569,7 +596,7 @@ export async function render(root) {
   offs.push(on('preview', () => { renderPreview(); if (S.libraryTab !== 'bible') renderLibrary(); renderPlaylist(); }));
   offs.push(on('playlist-changed', renderPlaylist));
   offs.push(on('data', which => {
-    if (which === 'all' || which === 'songs' || which === 'presentations') { S.data.songs.forEach(s => delete s._n); renderLibrary(); }
+    if (which === 'all' || which === 'songs' || which === 'presentations') { S.data.songs.forEach(s => { delete s._t; }); renderLibrary(); }
     if (which === 'all' || which === 'playlists' || which === 'songs') renderPlaylist();
     if (which === 'all' || which === 'media' || which === 'themes') { renderRight(); renderPreview(); }
   }));

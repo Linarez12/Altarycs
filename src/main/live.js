@@ -76,6 +76,9 @@ class Live {
 
   // ---- Comandos ----
   show(item, index = 0) {
+    // Si lo que se proyecta trae su propio fondo o tema (p. ej. la canción tiene fondo predeterminado),
+    // ese fondo manda: se quita el fondo elegido a mano.
+    if (item && (item.bgId || item.themeId || item.slides?.some(sl => sl.bgId))) this.state.bgOverrideId = null;
     this.state.item = item;
     this.state.index = Math.max(0, Math.min(index, (item?.slides?.length || 1) - 1));
     this.state.clearText = false;

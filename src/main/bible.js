@@ -232,7 +232,8 @@ class Bibles {
       slides.push({ label: `v. ${range}`, text, sub, ref: ref + ` (${pMeta?.abbr || ''}${sMeta ? ' / ' + sMeta.abbr : ''})` });
     }
     const all = sel.length > 1 ? `${sel[0]}-${sel[sel.length - 1]}` : `${sel[0]}`;
-    return { kind: 'bible', id: `${primary}:${book}:${chapter}:${all}`, title: `${this.bookName(book)} ${chapter}:${all}`, subtitle: pMeta?.name || '', slides, isBible: true };
+    return { kind: 'bible', id: `${primary}:${book}:${chapter}:${all}`, title: `${this.bookName(book)} ${chapter}:${all}`, subtitle: pMeta?.name || '', slides, isBible: true,
+      whole: !(verses && verses.length), book, chapter, primary, secondary: secondary || null };
   }
 
   // ---------- Importación ----------

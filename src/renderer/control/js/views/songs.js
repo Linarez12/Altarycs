@@ -2,6 +2,7 @@
 // importación desde URL / texto pegado e historial de canciones proyectadas.
 import { S, call, h, icon, btn, toast, modal, on, norm, reloadData, confirmDialog, extractLyricsFromHtml, cleanLyrics, fmtDate, debounce } from '../core.js';
 import { addToPlaylist, sendLive, setPreview, bgStyle, snapFor } from './home.js';
+import { bgButton } from '../bg-picker.js';
 import { createStage } from 'app://ui/shared/render.js';
 
 let pendingImport = null;
@@ -67,8 +68,7 @@ export async function render(root) {
     const stage = createStage(stageEl, { lite: true });
     const themeSel = h('select.input', { onchange: e => { current.themeId = e.target.value || null; dirty = true; reparse(); } },
       h('option', { value: '' }, 'Tema predeterminado'), S.data.themes.map(t => h('option', { value: t.id, selected: current.themeId === t.id }, t.name)));
-    const bgSel = h('select.input', { onchange: e => { current.bgId = e.target.value || null; dirty = true; reparse(); } },
-      h('option', { value: '' }, 'Fondo del tema'), S.data.media.filter(m => m.role !== 'logo').map(m => h('option', { value: m.id, selected: current.bgId === m.id }, (m.type === 'video' ? '▶ ' : '') + m.name)));
+    const bgSel = bgButton({ value: current.bgId, noneLabel: 'Fondo del tema', onChange: id => { current.bgId = id || null; dirty = true; reparse(); } });
     // Arreglo: duplicar y reordenar estrofas sin editar la letra (clic para agregar, arrastrar para mover)
     const order = h('div.arr');
     function renderOrder() {

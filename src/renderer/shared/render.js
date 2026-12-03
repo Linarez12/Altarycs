@@ -165,6 +165,9 @@ export function createStage(root, { lite = false, interactive = false, player = 
     const m = snap.playerMedia;
     const isVideo = p.kind === 'video' && m && p.status !== 'stopped';
     playerEl.classList.toggle('on', !!isVideo);
+    // Con letra o versículos al aire, el video sigue sonando pero pasa a ser el fondo (el texto va encima)
+    const textOn = !!(snap.current && String(snap.current.text || snap.current.title || '').trim() && snap.item?.kind !== 'media');
+    playerEl.classList.toggle('as-bg', !!isVideo && textOn);
     if (!isVideo) { if (playerKey) { playerEl.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); }); playerEl.innerHTML = ''; playerKey = null; } return; }
     if (lite || !player) { // miniatura en las vistas previas
       const k = 'thumb' + m.id;

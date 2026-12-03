@@ -2,7 +2,7 @@
 // Separar contenido (letra) de diseño (tema) permite cambiar el estilo en vivo sin reescribir nada.
 import { S, call, h, icon, btn, toast, reloadData, confirmDialog, mediaById, previewSnapshot, on } from '../core.js';
 import { createStage } from 'app://ui/shared/render.js';
-import { bgStyle } from './home.js';
+import { bgGrid } from '../bg-picker.js';
 
 const FONTS = ['Segoe UI', 'Arial', 'Arial Black', 'Calibri', 'Cambria', 'Georgia', 'Tahoma', 'Trebuchet MS', 'Verdana', 'Impact', 'Times New Roman', 'Montserrat', 'Roboto', 'Open Sans', 'Bahnschrift'];
 
@@ -13,6 +13,7 @@ export async function render(root) {
   const stageEl = h('div', { style: { borderRadius: '10px', overflow: 'hidden' } });
   const stage = createStage(stageEl, { lite: true });
   let sample = 'song';
+  const bgHost = h('div');
 
   function refresh() {
     const snap = sample === 'bible'
@@ -34,8 +35,9 @@ export async function render(root) {
     const color = (k, label) => h('label.row', { style: { gap: '8px', marginBottom: '10px' } }, h('input', { type: 'color', value: current[k] || '#000000', oninput: e => set(k, e.target.value) }), h('span.small', label));
     const chk = (k, label) => h('label.check', h('input', { type: 'checkbox', checked: !!current[k], onchange: e => set(k, e.target.checked) }), label);
     const sel = (k, label, opts) => h('label.field', h('span', label), h('select.input', { onchange: e => set(k, e.target.value) }, opts.map(([v, l]) => h('option', { value: v, selected: current[k] === v }, l))));
-    const bgs = h('div.bg-grid', { style: { gridTemplateColumns: 'repeat(4,1fr)' } });
-    for (const m of S.data.media.filter(m => m.role !== 'logo').slice(-40).reverse()) bgs.appendChild(h('div.bg-tile', { class: current.bgId === m.id ? 'sel' : '', title: m.name, style: bgStyle(m), onclick: () => { set('bgId', m.id); renderForm(); } }, m.type === 'video' ? h('span.badge', '▶') : null));
+    bgHost.innerHTML = '';
+    bgHost.append(h('h3', { style: { margin: '14px 0 8px', fontSize: '14px' } }, 'Fondo del tema'),
+      bgGrid({ selected: current.bgId, noneLabel: 'Sin fondo', columns: 5, maxHeight: 'none', onPick: id => set('bgId', id) }));
 
     form.append(
       h('label.field', h('span', 'Nombre del tema'), h('input.input', { value: current.name, oninput: e => current.name = e.target.value })),
@@ -54,7 +56,7 @@ export async function render(root) {
       chk('uppercase', 'TODO EN MAYÚSCULAS'),
       chk('band', 'Franja oscura detrás del texto (ideal para transmisión / tercio inferior)'),
       num('overlay', 'Oscurecer el fondo (legibilidad)', 0, 0.85, 0.05),
-      h('div.field', h('span', 'Fondo del tema'), bgs));
+      h('p.hint', 'El fondo del tema se elige debajo de la vista previa.'));
     refresh();
   }
 
@@ -68,7 +70,7 @@ export async function render(root) {
       btn('Nuevo', { icon: 'plus', kind: 'primary sm', onClick: () => { current = { ...structuredClone(current), id: undefined, name: 'Nuevo tema' }; renderForm(); } })), h('div.panel-body', listEl)),
     h('section.panel', h('div.panel-head', h('h2', icon('eye', 16), 'Vista previa'), h('div.grow'),
       h('div.chips', h('button.chip.on', { onclick: e => { sample = 'song'; e.target.parentNode.childNodes.forEach(c => c.classList.toggle('on', c === e.target)); refresh(); } }, 'Canción'), h('button.chip', { onclick: e => { sample = 'bible'; e.target.parentNode.childNodes.forEach(c => c.classList.toggle('on', c === e.target)); refresh(); } }, 'Biblia'))),
-      h('div.panel-body', stageEl, h('p.hint', 'Los cambios se ven aquí al instante. Guardá para aplicarlos a todo lo que use este tema (también lo que está en vivo).'))),
+      h('div.panel-body', stageEl, h('p.hint', 'Los cambios se ven aquí al instante. Guardá para aplicarlos a todo lo que use este tema (también lo que está en vivo).'), bgHost)),
     h('section.panel', h('div.panel-head', h('h2', icon('settings', 16), 'Propiedades')), h('div.panel-body', form),
       h('div.row.wrap', { style: { padding: '10px 12px', borderTop: '1px solid var(--border)' } },
         btn('Guardar', { icon: 'save', kind: 'primary', onClick: save }),

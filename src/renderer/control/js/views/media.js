@@ -67,7 +67,7 @@ export async function render(root) {
       body.append(
         h('div.row.wrap', { style: { marginBottom: '10px' } },
           h('div.chips', [['all', 'Todos'], ['image', 'Imágenes'], ['video', 'Videos'], ['color', 'Colores y degradados'], ['ai', 'Creados con IA'], ['animated', 'Animados']].map(([f, l]) => h('button.chip', { class: filter === f ? 'on' : '', onclick: () => { filter = f; renderBody(); } }, l))),
-          h('div.grow'), h('input.input', { placeholder: 'Buscar fondo…', style: { width: '220px' }, value: q, oninput: e => { q = e.target.value.toLowerCase(); renderBody(); } }),
+          h('div.grow'), h('input.input#media-search', { placeholder: 'Buscar fondo…', style: { width: '220px' }, value: q, oninput: e => { const pos = e.target.selectionStart; q = e.target.value.toLowerCase(); renderBody(); const n = document.getElementById('media-search'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } } }),
           btn('Nuevo color', { icon: 'palette', kind: 'sm', onClick: newColor }),
           btn('Crear con IA', { icon: 'sparkles', kind: 'ai sm', onClick: () => window.__go('ai') })),
         dropZone('background'),

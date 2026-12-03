@@ -122,6 +122,50 @@ exports.run = async ({ win, api, store, live, toggleOutput, dir }) => {
     await w.webContents.executeJavaScript(`document.querySelectorAll('.num-grid button')[2].click()`); await wait(900);
     await w.webContents.executeJavaScript(`document.querySelectorAll('.list .verse')[15].click()`); await wait(1200);
     await shot(w, path.join(dir, '34-inicio-biblia-capitulo.png'));
+    // ---- QA v1.4.1: comprobaciones automáticas de errores reportados ----
+    const qa = (name, ok, extra = '') => log.push(`QA ${ok ? 'OK ' : 'FALLA'} ${name}${extra ? ' — ' + extra : ''}`);
+    {
+      const bgs = store.all('media').filter(m => (m.type === 'image' || m.type === 'color') && m.id !== 'bg-black');
+      const songBg = bgs[0], manual = bgs[1];
+      const s2 = api['songs.save']({ ...store.all('songs')[0], bgId: songBg.id });
+      api['live.cmd']({ action: 'background', id: manual.id });
+      api['live.cmd']({ action: 'show', spec: { kind: 'song', id: s2.id } });
+      qa('Fondo propio de la canción reemplaza al manual', live.snapshot().background?.id === songBg.id, `${live.snapshot().background?.id} vs ${songBg.id}`);
+      api['live.cmd']({ action: 'show', spec: { kind: 'song', id: chordSong.id } });
+      api['live.cmd']({ action: 'background', id: manual.id });
+      qa('Fondo manual se aplica a canción sin fondo', live.snapshot().background?.id === manual.id);
+      // Buscador de Inicio: escribir no debe quitar el foco
+      await w.webContents.executeJavaScript(`window.__go('home')`); await wait(900);
+      await w.webContents.executeJavaScript(`document.querySelectorAll('.tabs .tab')[0].click()`); await wait(500);
+      const sr = await w.webContents.executeJavaScript(`(async () => { const i = document.querySelector('#lib-search'); i.focus(); for (const ch of 'niña') { i.value += ch; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 60)); } await new Promise(r => setTimeout(r, 600)); return { focus: document.activeElement === document.querySelector('#lib-search'), value: document.querySelector('#lib-search').value, items: document.querySelector('.home > section .list').querySelectorAll('.li').length, titles: [...document.querySelector('.home > section .list').querySelectorAll('.li b')].map(b => b.textContent) }; })()`);
+      qa('Buscador de canciones conserva el foco y filtra', sr.focus && sr.value === 'niña' && sr.items === 1, JSON.stringify(sr));
+      await w.webContents.executeJavaScript(`(() => { const i = document.querySelector('#lib-search'); i.value = ''; i.dispatchEvent(new Event('input')); })()`);
+      // Video de la lista como fondo: la letra debe verse encima
+      const mp4 = path.join(require('os').tmpdir(), 'video-prueba.mp4');
+      try { require('child_process').execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25', '-t', '4', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', mp4]); } catch {}
+      if (fs.existsSync(mp4)) {
+        const [vid] = await api['media.importPaths']([mp4], 'background');
+        api['live.cmd']({ action: 'show', spec: { kind: 'media', id: vid.id } }); await wait(1500);
+        api['live.cmd']({ action: 'show', spec: { kind: 'song', id: chordSong.id } }); await wait(1500);
+        const asBg = win.output ? await win.output.webContents.executeJavaScript(`(() => { const p = document.querySelector('.pj-player'); return { on: p.classList.contains('on'), asBg: p.classList.contains('as-bg') }; })()`) : null;
+        qa('Video en reproducción queda detrás de la letra', !!asBg?.on && !!asBg?.asBg, JSON.stringify(asBg));
+        if (win.output) await shot(win.output, path.join(dir, '35-video-con-letra.png'));
+        api['live.cmd']({ action: 'player', op: 'stop' });
+      }
+      // Biblia: del último versículo pasa al capítulo siguiente y vuelve
+      api['live.cmd']({ action: 'show', spec: { kind: 'bible', book: 18, chapter: 23 }, index: 5 });
+      api['live.cmd']({ action: 'next' });
+      const r1 = live.state.item?.slides?.[live.state.index]?.ref || '';
+      api['live.cmd']({ action: 'prev' });
+      const r2 = live.state.item?.slides?.[live.state.index]?.ref || '';
+      qa('Lectura continua entre capítulos', /Salmos 24:1 /.test(r1) && /Salmos 23:6 /.test(r2), `${r1} → ${r2}`);
+      // Temas: se ofrecen todos los fondos
+      await w.webContents.executeJavaScript(`window.__go('themes')`); await wait(1000);
+      const nT = await w.webContents.executeJavaScript(`document.querySelectorAll('.bgp-grid .bg-tile').length`);
+      const nM = store.all('media').filter(m => m.role !== 'logo' && m.type !== 'audio').length;
+      qa('Temas muestra todos los fondos', nT === nM + 1, `${nT - 1} de ${nM}`);
+      await shot(w, path.join(dir, '36-temas-fondos.png'));
+    }
     // Animar fondo: abrir la ventana y grabar un bucle corto de prueba
     const aiImg = store.all('media').find(m => m.source === 'ai') || (await api['media.importPaths']([path.join(__dirname, '..', '..', 'docs', 'capturas', '02-proyeccion.png')], 'background'))[0];
     if (aiImg) {

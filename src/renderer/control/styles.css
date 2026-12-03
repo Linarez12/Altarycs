@@ -353,3 +353,9 @@ table.report tr:hover td { background: var(--panel2); }
 .home-center .panel-head h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 14px; }
 .slide-row.pv { border-color: var(--ok); box-shadow: 0 0 0 2px rgba(34,197,94,.2); }
 .slide-row.pv .sr-side { background: color-mix(in srgb, var(--ok) 14%, var(--panel)); }
+.theme-bgs { max-height: 330px; overflow: auto; margin-top: 6px; padding-right: 2px; }
+/* Selector visual de fondos */
+.bgp-grid { overflow: auto; margin-top: 6px; padding-right: 2px; }
+.bgp-btn { justify-content: flex-start; width: 100%; height: 38px; padding: 0 8px; }
+.bgp-thumb { width: 44px; height: 25px; border-radius: 4px; background: #000 center/cover; flex: none; box-shadow: 0 0 0 1px var(--border2); }
+.bgp-label { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
