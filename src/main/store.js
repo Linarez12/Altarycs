@@ -14,6 +14,8 @@ const DEFAULT_SETTINGS = {
   outputDisplayId: null,
   stageDisplayId: null,
   transition: 'fade',              // 'fade' | 'cut'
+  autoOpenOutput: true,            // proyectar algo abre la ventana de proyección si está cerrada
+  slidesView: 'list',              // diapositivas en Inicio: 'list' (estilo Holyrics) o 'grid'
   transitionMs: 400,
   linesPerSlide: 0,                // 0 = una estrofa por diapositiva
   defaultThemeId: 'theme-default',

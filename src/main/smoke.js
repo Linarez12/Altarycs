@@ -102,6 +102,26 @@ exports.run = async ({ win, api, store, live, toggleOutput, dir }) => {
     await shot(w, path.join(dir, '28-biblia-sugerencias.png'));
     await w.webContents.executeJavaScript(`(() => { const i = document.querySelector('.search input'); i.value = 'amor de dios'; i.dispatchEvent(new Event('input')); })()`); await wait(900);
     await shot(w, path.join(dir, '29-biblia-sugerencias-palabras.png'));
+    // ---- v1.4: Biblia estilo Holyrics, lista de diapositivas y Solo fondo ----
+    await w.webContents.executeJavaScript(`(() => { const i = document.querySelector('.search input'); i.value = ''; i.dispatchEvent(new Event('input')); i.blur(); document.querySelectorAll('.bsug').forEach(x => x.remove()); document.querySelectorAll('.bk')[18].click(); })()`); await wait(900);
+    await w.webContents.executeJavaScript(`document.querySelectorAll('.num-grid.ch button')[22].click()`); await wait(900);
+    await w.webContents.executeJavaScript(`document.querySelectorAll('.num-grid.vs button')[0].click()`); await wait(900);
+    api['live.cmd']({ action: 'next' }); await wait(1000);
+    await shot(w, path.join(dir, '31-biblia-navegador.png'));
+    log.push('Biblia en vivo: ' + JSON.stringify(live.state.item?.slides?.[live.state.index]?.ref));
+    api['live.cmd']({ action: 'show', spec: { kind: 'song', id: chordSong.id }, index: 1 });
+    api['live.cmd']({ action: 'clearText', value: true }); api['live.cmd']({ action: 'next' });
+    log.push('Solo fondo se mantiene al avanzar: ' + live.state.clearText);
+    await w.webContents.executeJavaScript(`window.__go('home')`); await wait(900);
+    await w.webContents.executeJavaScript(`import('./js/views/home.js').then(m => m.setPreview({ kind: 'song', id: '${chordSong.id}' }))`); await wait(1200);
+    await shot(w, path.join(dir, '32-inicio-lista-solo-fondo.png'));
+    api['live.cmd']({ action: 'clearText', value: false });
+    await w.webContents.executeJavaScript(`document.querySelectorAll('.tabs .tab')[1].click()`); await wait(900);
+    await shot(w, path.join(dir, '33-inicio-biblia-libros.png'));
+    await w.webContents.executeJavaScript(`document.querySelectorAll('.bk')[42].click()`); await wait(700);
+    await w.webContents.executeJavaScript(`document.querySelectorAll('.num-grid button')[2].click()`); await wait(900);
+    await w.webContents.executeJavaScript(`document.querySelectorAll('.list .verse')[15].click()`); await wait(1200);
+    await shot(w, path.join(dir, '34-inicio-biblia-capitulo.png'));
     // Animar fondo: abrir la ventana y grabar un bucle corto de prueba
     const aiImg = store.all('media').find(m => m.source === 'ai') || (await api['media.importPaths']([path.join(__dirname, '..', '..', 'docs', 'capturas', '02-proyeccion.png')], 'background'))[0];
     if (aiImg) {

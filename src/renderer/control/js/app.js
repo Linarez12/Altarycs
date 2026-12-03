@@ -67,7 +67,7 @@ function renderTopbar() {
     h('div.tb-sep'),
     tbtn('Logo', 'cross', s.logo, () => L({ action: 'logo' }), '', 'Mostrar/ocultar logo (L)'),
     tbtn('Negro', 'square', s.blackout, () => L({ action: 'black' }), 'danger', 'Pantalla negra (B)'),
-    tbtn('Sin texto', 'eraser', s.clearText, () => L({ action: 'clearText' }), '', 'Ocultar texto, dejar fondo (C)'),
+    tbtn('Solo fondo', 'image', s.clearText, () => L({ action: 'clearText' }), 'warn', 'Ocultar la letra y dejar solo el fondo, p. ej. mientras se ministra. Podés seguir cambiando de diapositiva sin que se vea (C)'),
     tbtn('Limpiar', 'x', false, () => L({ action: 'clearAll' }), '', 'Quitar todo de la pantalla (Esc)'),
     tbtn('Alerta', 'bell', !!s.alert, () => s.alert ? L({ action: 'alert', alert: null }) : openAlert(), s.alert ? 'danger' : '', 'Aviso rápido en pantalla (A)'),
     h('div.tb-sep'),
@@ -257,7 +257,7 @@ function syncAudio(snap) {
 }
 api.on('store', name => reloadData(name === 'all' ? 'all' : name));
 api.on('toast', t => toast(t.text, t.type));
-api.on('windows', w => { S.windows = w; renderTopbar(); renderStatus(); });
+api.on('windows', w => { S.windows = w; renderTopbar(); renderStatus(); emit('windows', w); });
 api.on('appearance', () => applyAppearance());
 on('data', () => { renderTopbar(); });
 

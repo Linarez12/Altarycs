@@ -25,6 +25,13 @@ Pensado para **PCs modestas con 8 GB de RAM** y gráficos integrados.
 | **Control remoto Wi-Fi** | Desde el celular/tablet (misma red): siguiente/anterior, negro, logo, avisos, elegir de la lista. Con PIN |
 | **Respaldos** | Guardado automático al instante (escritura atómica), respaldo diario automático, respaldo con un clic, exportar a USB, restaurar |
 
+## Novedades 1.4 — proyectar como en Holyrics
+
+- **Biblia con navegador por colores:** libros agrupados por sección (Ley, Históricos, Poéticos, Profetas, Evangelios, Cartas…), capítulos y versículos en números grandes. Tocar un versículo lo proyecta y **←/→ pasan de versículo en versículo** (se carga el capítulo entero). Escribir el número ubica el versículo. El buscador con sugerencias sigue arriba. En Inicio, la pestaña Biblia trae el mismo navegador en versión compacta.
+- **Solo fondo:** oculta la letra y deja el fondo (ideal cuando se ponen a ministrar). Se mantiene aunque cambies de diapositiva, con aviso visible en el panel. Tecla **C**.
+- **Diapositivas en lista** con texto grande y etiquetas de color (Verso, Coro, Puente…); clic = proyectar. Se puede volver a las miniaturas.
+- **Proyectar** (antes "Enviar en vivo") abre la ventana de proyección sola si estaba cerrada.
+
 ## Funciones al estilo Holyrics (versión 1.1)
 
 | Holyrics | En Altarycs |

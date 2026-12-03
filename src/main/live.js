@@ -87,7 +87,8 @@ class Live {
     if (!this.state.item) return;
     const n = this.state.item.slides.length;
     this.state.index = Math.max(0, Math.min(index, n - 1));
-    this.state.clearText = false;
+    // "Solo fondo" se mantiene al cambiar de diapositiva (p. ej. mientras se ministra):
+    // el operador puede moverse por la letra sin que aparezca en la pantalla.
     this.emit();
   }
   next() {

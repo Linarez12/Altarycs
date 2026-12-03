@@ -4,6 +4,7 @@ import { S, call, h, icon, btn, toast, on, emit, norm, mediaById, reloadData, de
 import { createStage, thumbURL } from 'app://ui/shared/render.js';
 import { openAlert } from '../app.js';
 import { attachBibleSuggest } from '../bible-suggest.js';
+import { bookGrid, numGrid, liveVerse, chapterSpec, indexOfVerse } from '../bible-nav.js';
 
 const L = cmd => call('live.cmd', cmd);
 
@@ -43,6 +44,15 @@ export function itemTitle(it) {
   return it.title || 'Elemento';
 }
 const TYPE_LABEL = { song: 'Canción', bible: 'Biblia', presentation: 'Presentación', media: 'Medio', text: 'Texto', title: '' };
+export function sectionColor(label) {
+  const l = norm(label || '');
+  if (/^(coro|chorus|estribillo)/.test(l)) return '#8b5cf6';
+  if (/^(puente|bridge)/.test(l)) return '#f59e0b';
+  if (/^(pre|pre-coro|precoro)/.test(l)) return '#14b8a6';
+  if (/^(final|outro|coda|tag|intro)/.test(l)) return '#ec4899';
+  if (/^(v\.|verso|estrofa|verse)/.test(l)) return 'var(--accent)';
+  return 'var(--muted)';
+}
 export function specOf(it) {
   if (it.type === 'bible') return { kind: 'bible', ...it.ref };
   if (it.type === 'text') return { kind: 'text', text: it.text, title: it.title };
@@ -98,7 +108,7 @@ export async function render(root) {
   function renderLibTabs() {
     libTabs.innerHTML = '';
     for (const [id, label] of [['songs', 'Canciones'], ['bible', 'Biblia'], ['presentations', 'Presentaciones']])
-      libTabs.appendChild(h('button.tab', { class: S.libraryTab === id ? 'active' : '', onclick: () => { S.libraryTab = id; renderLibTabs(); renderLibrary(); } }, label));
+      libTabs.appendChild(h('button.tab', { class: S.libraryTab === id ? 'active' : '', onclick: () => { S.libraryTab = id; S._focusBibleSearch = id === 'bible'; renderLibTabs(); renderLibrary(); } }, label));
   }
 
   function songMatches(s, q) {
@@ -140,31 +150,62 @@ export async function render(root) {
       }
     } else if (S.libraryTab === 'bible') {
       const versions = await call('bible.versions');
-      const vsel = h('select.input', { onchange: async e => { S.settings = await call('settings.set', { bible: { primary: e.target.value } }); } }, versions.map(v => h('option', { value: v.id, selected: v.id === S.settings.bible.primary }, v.abbr + ' — ' + v.name)));
-      const ref = h('input.input', { placeholder: 'Ej.: Juan 3:16-18, sal 23, 1 co 13 o palabras' });
+      const vsel = h('select.input', { onchange: async e => { S.settings = await call('settings.set', { bible: { primary: e.target.value } }); renderLibrary(); } }, versions.map(v => h('option', { value: v.id, selected: v.id === S.settings.bible.primary }, v.abbr + ' — ' + v.name)));
+      const ref = h('input.input', { placeholder: 'Juan 3:16, sal 23 o palabras' });
       attachBibleSuggest(ref, { onPick: it => lookup(it.value, false), onEnter: e => lookup(ref.value, e.ctrlKey) });
-      libTools.append(vsel, h('div.search', icon('book', 15), ref), h('div.hint', 'Enter = vista previa  •  Ctrl+Enter = en vivo  •  más opciones en la vista Biblia'));
+      libTools.append(h('div.row', vsel, btn('', { icon: 'book', kind: 'sm', title: 'Abrir la Biblia en grande (navegador completo)', onClick: () => window.__go('bible') })),
+        h('div.search', icon('book', 15), ref), h('div.hint', 'Clic = vista previa • doble clic = proyectar • ←/→ versículo'));
+      const nav = S.homeBible || (S.homeBible = { step: 'books', book: null, chapter: null, verse: null });
+      const books = await call('bible.books', S.settings.bible.primary);
+      const crumbs = () => h('div.bnav-crumbs',
+        h('button', { onclick: () => { nav.step = 'books'; renderLibrary(); } }, 'Libros'),
+        nav.book != null ? [h('span.sep', '›'), h('button', { onclick: () => { nav.step = 'chapters'; renderLibrary(); } }, books[nav.book]?.name || '')] : null,
+        nav.step === 'verses' ? [h('span.sep', '›'), h('b', `Cap. ${nav.chapter}`)] : null);
+      async function showVerses(focus) {
+        nav.step = 'verses';
+        const vs = await call('bible.chapter', S.settings.bible.primary, nav.book, nav.chapter);
+        libList.innerHTML = '';
+        const per = S.settings.bible?.versesPerSlide || 1;
+        const spec = chapterSpec(nav.book, nav.chapter);
+        libList.append(crumbs(), h('div.row', { style: { padding: '0 2px 6px' } }, h('b', `${books[nav.book]?.name} ${nav.chapter}`), h('div.grow'),
+          btn('', { icon: 'left', kind: 'sm', title: 'Capítulo anterior', onClick: () => { if (nav.chapter > 1) { nav.chapter--; showVerses(); } } }),
+          btn('', { icon: 'right', kind: 'sm', title: 'Capítulo siguiente', onClick: () => { if (nav.chapter < (books[nav.book]?.chapters || 1)) { nav.chapter++; showVerses(); } } }),
+          btn('', { icon: 'plus', kind: 'sm', title: 'Agregar el capítulo a la lista', onClick: () => addToPlaylist({ type: 'bible', title: `${books[nav.book]?.name} ${nav.chapter}`, ref: spec }) })));
+        const lv = liveVerse(S.live);
+        for (const v of vs) libList.appendChild(h('div.verse', { 'data-v': v.verse, class: (v.verse === nav.verse ? 'sel ' : '') + (lv && lv.book === nav.book && lv.chapter === nav.chapter && lv.verse === v.verse ? 'live' : ''),
+          onclick: e => { nav.verse = v.verse; libList.querySelectorAll('.verse.sel').forEach(x => x.classList.remove('sel')); e.currentTarget.classList.add('sel'); setPreview(spec, indexOfVerse(v.verse, per)); },
+          ondblclick: () => { nav.verse = v.verse; sendLive(spec, indexOfVerse(v.verse, per)); } }, h('b', v.verse), h('span', v.text)));
+        if (focus) libList.querySelector(`[data-v="${focus}"]`)?.scrollIntoView({ block: 'center' });
+      }
       async function lookup(q, live) {
         const r = await call('bible.lookup', S.settings.bible.primary, q);
-        libList.innerHTML = '';
         if (!r || !r.verses.length) {
           // No es una referencia: buscar por palabras
+          libList.innerHTML = '';
           const res = q.trim().length >= 3 ? await call('bible.search', S.settings.bible.primary, q) : [];
+          libList.appendChild(crumbs());
           if (!res.length) { libList.appendChild(h('div.empty', 'Sin resultados. Probá "Juan 3:16" o unas palabras del versículo.')); return; }
           libList.appendChild(h('div.hint', `${res.length}${res.length >= 150 ? '+' : ''} versículos con "${q}"`));
-          for (const v of res.slice(0, 150)) { const sp = { kind: 'bible', book: v.book, chapter: v.chapter, verses: [v.verse] };
-            libList.appendChild(h('div.verse', { onclick: () => setPreview(sp), ondblclick: () => sendLive(sp) }, h('b', { style: { minWidth: '78px', textAlign: 'left' } }, `${v.bookName} ${v.chapter}:${v.verse}`), h('span', v.text))); }
+          for (const v of res.slice(0, 150)) { const sp = chapterSpec(v.book, v.chapter); const ix = indexOfVerse(v.verse, S.settings.bible?.versesPerSlide || 1);
+            libList.appendChild(h('div.verse', { onclick: () => setPreview(sp, ix), ondblclick: () => sendLive(sp, ix) }, h('b', { style: { minWidth: '78px', textAlign: 'left' } }, `${v.bookName} ${v.chapter}:${v.verse}`), h('span', v.text))); }
           return;
         }
-        const spec = { kind: 'bible', book: r.book, chapter: r.chapter, verses: r.verses.map(v => v.verse) };
-        if (live) sendLive(spec); else setPreview(spec);
-        libList.appendChild(h('div.row', { style: { padding: '4px 4px 8px' } }, h('b', `${r.bookName} ${r.chapter}`), h('div.grow'),
-          btn('', { icon: 'plus', kind: 'sm', title: 'Agregar a la lista', onClick: () => addToPlaylist({ type: 'bible', title: `${r.bookName} ${r.chapter}:${spec.verses[0]}${spec.verses.length > 1 ? '-' + spec.verses.at(-1) : ''}`, ref: spec }) })));
-        for (const v of r.verses) libList.appendChild(h('div.verse', { onclick: () => setPreview({ ...spec, verses: [v.verse] }), ondblclick: () => sendLive({ ...spec, verses: [v.verse] }) }, h('b', v.verse), h('span', v.text)));
+        nav.book = r.book; nav.chapter = r.chapter; nav.verse = r.verses[0].verse;
+        const per = S.settings.bible?.versesPerSlide || 1;
+        if (r.verses.length > 1) { const sp = { kind: 'bible', book: r.book, chapter: r.chapter, verses: r.verses.map(v => v.verse) }; live ? sendLive(sp) : setPreview(sp); }
+        else { const sp = chapterSpec(r.book, r.chapter); const ix = indexOfVerse(nav.verse, per); live ? sendLive(sp, ix) : setPreview(sp, ix); }
+        await showVerses(nav.verse);
       }
-      setTimeout(() => ref.focus(), 30);
-      const hist = S.data.playlists.flatMap(p => p.items).filter(i => i.type === 'bible').slice(-8).reverse();
-      if (hist.length) { libList.appendChild(h('div.hint', 'Lecturas en listas:')); for (const it of hist) libList.appendChild(liRow({ title: it.title, thumb: icon('book', 15), onclick: () => setPreview(specOf(it)), ondblclick: () => sendLive(specOf(it)) })); }
+      if (nav.step === 'verses' && nav.book != null) await showVerses(nav.verse);
+      else if (nav.step === 'chapters' && nav.book != null) {
+        libList.append(crumbs(), h('div.small.muted', { style: { padding: '0 2px 6px' } }, `${books[nav.book]?.name} — elegí el capítulo`),
+          numGrid(books[nav.book]?.chapters || 0, { current: nav.chapter, onPick: c => { nav.chapter = c; nav.verse = null; showVerses(); } }));
+      } else {
+        libList.append(bookGrid(books, { compact: true, current: nav.book, onPick: b => { nav.book = b; nav.step = 'chapters'; renderLibrary(); } }));
+        const hist = S.data.playlists.flatMap(p => p.items).filter(i => i.type === 'bible').slice(-6).reverse();
+        if (hist.length) { libList.appendChild(h('div.hint', { style: { marginTop: '10px' } }, 'Lecturas en listas:')); for (const it of hist) libList.appendChild(liRow({ title: it.title, thumb: icon('book', 15), onclick: () => setPreview(specOf(it)), ondblclick: () => sendLive(specOf(it)) })); }
+      }
+      if (S._focusBibleSearch) { S._focusBibleSearch = false; setTimeout(() => ref.focus(), 30); }
     } else {
       libTools.append(h('div.search', icon('search', 15), search), btn('Nueva presentación', { icon: 'plus', kind: 'sm', onClick: () => window.__go('presentations', { presentationId: 'new' }) }));
       const list = S.data.presentations.filter(p => !q || norm(p.title).includes(q));
@@ -268,8 +309,25 @@ export async function render(root) {
     pvStage.update(snapFor(p?.item, p?.index || 0));
     renderSlides();
   }
+  const liveCtl = h('div.row');
+  const lvBadge = h('div.lv-badge');
+  function renderLiveCtl() {
+    const st = S.live || {};
+    lvBadge.textContent = st.blackout ? 'NEGRO' : st.clearText ? 'SOLO FONDO' : st.logo ? 'LOGO' : '';
+    lvBadge.style.display = lvBadge.textContent ? '' : 'none';
+    liveCtl.innerHTML = '';
+    liveCtl.append(
+      btn('', { icon: 'left', title: 'Anterior (←)', onClick: () => L({ action: 'prev' }) }),
+      btn('', { icon: 'right', title: 'Siguiente (→ o Espacio)', onClick: () => L({ action: 'next' }) }),
+      btn('Solo fondo', { icon: 'image', kind: st.clearText ? 'warn-on' : '', title: 'Ocultar la letra y dejar solo el fondo (C). Ideal cuando se ponen a ministrar.', onClick: () => L({ action: 'clearText' }) }),
+      autoBox,
+      btn('', { icon: 'edit', title: 'Editar la diapositiva en vivo', onClick: editLive }),
+      h('div.grow'),
+      S.windows.output ? h('span.pill.ok', '● Proyectando') : btn('Abrir proyección', { icon: 'monitor', kind: 'primary', title: 'Abrir la ventana de proyección (F5)', onClick: () => call('windows.toggle', 'output', true).then(w => { S.windows = w; renderLiveCtl(); }) }));
+  }
   function renderLive() {
     const s = S.live;
+    renderLiveCtl();
     lvTag.textContent = s?.item ? `${s.item.title} · ${s.index + 1}/${s.total}` : 'Nada al aire';
     lvStage.update(s || {});
     renderSlides();
@@ -277,13 +335,33 @@ export async function render(root) {
   }
   function renderSlides() {
     slidesGrid.innerHTML = '';
+    slidesGrid.className = slidesMode === 'grid' ? 'slides-grid' : 'slides-list';
+    modeBtn.innerHTML = ''; modeBtn.appendChild(icon(slidesMode === 'grid' ? 'list' : 'grid', 16));
+    modeBtn.title = slidesMode === 'grid' ? 'Ver como lista (texto grande, estilo Holyrics)' : 'Ver como miniaturas';
+    renderSoloBanner();
     const s = S.live;
     const p = S.preview;
     const item = p?.item || s?.item;
     const sameAsLive = s?.item && item && s.item.id === item.id && s.item.kind === item.kind;
-    slidesTitle.textContent = item ? `Diapositivas — ${item.title} (${item.slides.length})` : 'Diapositivas';
+    slidesTitle.textContent = item ? `${item.title} · ${item.slides.length}` : 'Diapositivas';
+    slidesTitle.title = item ? `Diapositivas de ${item.title}` : '';
     if (!item) { slidesGrid.appendChild(h('div.empty', 'Hacé clic en una canción, versículo o presentación para ver sus diapositivas aquí. Clic en una diapositiva = enviarla en vivo.')); return; }
     const spec = p?.item === item ? p.spec : null;
+    if (slidesMode !== 'grid') {
+      const pvIdx = p && p.item === item ? (p.index || 0) : -1;
+      item.slides.forEach((sl, i) => {
+        const on = sameAsLive && s.index === i;
+        const label = sl.label || (item.kind === 'bible' ? '' : `Diapositiva ${i + 1}`);
+        const text = (sl.title && sl.title !== sl.text ? sl.title + '\n' : '') + (sl.text || '');
+        slidesGrid.appendChild(h('div.slide-row', { class: (on ? 'on ' : '') + (on && s.clearText ? 'hidden-text ' : '') + (!on && i === pvIdx && !sameAsLive ? 'pv' : ''), tabindex: 0,
+          title: on ? 'Al aire' : 'Clic: proyectar esta diapositiva',
+          onclick: () => { if (sameAsLive) L({ action: 'go', index: i }); else if (spec) sendLive(spec, i); } },
+          h('div.sr-side', h('span.sr-num', i + 1), label ? h('span.sr-label', { style: { '--c': sectionColor(label) } }, label) : null),
+          h('div.sr-body', h('div.sr-text', text || '—'), sl.sub ? h('div.sr-sub', sl.sub) : null)));
+      });
+      (slidesGrid.querySelector('.slide-row.on') || slidesGrid.querySelector('.slide-row.pv'))?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     item.slides.forEach((sl, i) => {
       const bg = bgFor(item, sl);
       const card = h('div.slide-card', { class: sameAsLive && s.index === i ? 'on' : '', title: 'Clic: enviar en vivo',
@@ -295,6 +373,16 @@ export async function render(root) {
     slidesGrid.querySelector('.slide-card.on')?.scrollIntoView({ block: 'nearest' });
   }
   const slidesTitle = h('h2');
+  let slidesMode = S.settings.slidesView || 'list';
+  const modeBtn = h('button.icon-btn', { onclick: async () => { slidesMode = slidesMode === 'grid' ? 'list' : 'grid'; S.settings = await call('settings.set', { slidesView: slidesMode }); renderSlides(); } });
+  const soloBanner = h('div.solo-banner');
+  function renderSoloBanner() {
+    const st = S.live || {};
+    soloBanner.innerHTML = '';
+    soloBanner.style.display = st.clearText || st.blackout ? '' : 'none';
+    if (st.blackout) soloBanner.append(icon('square', 15), h('span', h('b', 'Pantalla negra.'), ' No se ve nada en la proyección.'), btn('Quitar negro', { kind: 'sm', onClick: () => L({ action: 'black', value: false }) }));
+    else if (st.clearText) soloBanner.append(icon('image', 15), h('span', h('b', 'Solo fondo.'), ' La letra no se ve; podés moverte por las diapositivas sin que aparezca.'), btn('Mostrar letra', { kind: 'sm primary', onClick: () => L({ action: 'clearText', value: false }) }));
+  }
 
   // ===== Temas y fondos (derecha) =====
   let rightTab = 'bg', bgFilter = 'all';
@@ -463,18 +551,12 @@ export async function render(root) {
       favBar,
       h('div.pv-row',
         h('section.panel.pv', h('div.pv-title', icon('eye', 16), 'Vista previa', pvTag), pvStageEl,
-          h('div.row', btn('Enviar en vivo', { icon: 'send', kind: 'go', onClick: () => emit('send-preview') }), h('div.grow'), h('span.small.muted', 'Enter'))),
-        h('section.panel.pv.is-live', h('div.pv-title', h('span.rec'), 'En vivo', lvTag), lvStageEl,
-          h('div.row',
-            btn('', { icon: 'left', title: 'Anterior (←)', onClick: () => L({ action: 'prev' }) }),
-            btn('', { icon: 'right', title: 'Siguiente (→)', onClick: () => L({ action: 'next' }) }),
-            autoBox,
-            btn('', { icon: 'edit', title: 'Editar la diapositiva en vivo', onClick: editLive }),
-            h('div.grow'),
-            S.windows.output ? h('span.pill.ok', '● Proyectando') : btn('Proyectar', { icon: 'monitor', kind: 'primary', title: 'Abrir la ventana de proyección (F5)', onClick: () => call('windows.toggle', 'output', true) })))),
+          h('div.row', btn('Proyectar', { icon: 'send', kind: 'go', title: 'Pasa lo que ves en la vista previa a la pantalla (Enter). Si la proyección está cerrada, se abre sola.', onClick: () => emit('send-preview') }),
+            h('div.grow'), h('span.small.muted', 'Vista previa = lo que vas a proyectar'))),
+        h('section.panel.pv.is-live', h('div.pv-title', h('span.rec'), 'En vivo', lvTag), h('div.lv-wrap', lvStageEl, lvBadge), liveCtl)),
       playerBar,
-      h('section.panel', h('div.panel-head', slidesTitle, h('div.grow'), h('span.small.muted', 'Transición'), transSel, durSel,
-        h('button.icon-btn', { title: 'Guardar como imágenes (PNG/JPG)', onclick: exportImages }, icon('download', 16))), h('div.panel-body', slidesGrid))),
+      h('section.panel', h('div.panel-head', slidesTitle, h('div.grow'), modeBtn, h('span.small.muted', 'Transición'), transSel, durSel,
+        h('button.icon-btn', { title: 'Guardar como imágenes (PNG/JPG)', onclick: exportImages }, icon('download', 16))), soloBanner, h('div.panel-body', slidesGrid))),
     h('section.panel', h('div.panel-head', h('h2', icon('palette', 17), 'Temas y fondos')), rightTabs, rightBody)
   ));
 
@@ -482,8 +564,9 @@ export async function render(root) {
 
   offs.push(on('live', () => { renderLive(); renderAuto(); renderPlayer(); if (rightTab !== 'tools') renderRight(); }));
   offs.push(on('player', pr => updateProgress(pr)));
+  offs.push(on('windows', renderLiveCtl));
   offs.push(on('favorites', () => { renderFavs(); renderLibrary(); renderPlaylist(); }));
-  offs.push(on('preview', () => { renderPreview(); renderLibrary(); renderPlaylist(); }));
+  offs.push(on('preview', () => { renderPreview(); if (S.libraryTab !== 'bible') renderLibrary(); renderPlaylist(); }));
   offs.push(on('playlist-changed', renderPlaylist));
   offs.push(on('data', which => {
     if (which === 'all' || which === 'songs' || which === 'presentations') { S.data.songs.forEach(s => delete s._n); renderLibrary(); }

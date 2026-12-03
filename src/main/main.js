@@ -264,7 +264,10 @@ function liveCommand(cmd) {
         if (m && (m.type === 'audio' || (m.type === 'video' && cmd.spec.play !== false))) return liveCommand({ action: 'player', op: 'play', id: m.id, loop: cmd.spec.loop });
       }
       if (cmd.spec?.kind === 'title') return false;
-      const item = buildItem(cmd.spec); if (item) { live.show(item, cmd.index || 0); addHistory(item); if (cmd.auto) live.auto({ op: 'start', ...cmd.auto }); } return !!item;
+      const item = buildItem(cmd.spec);
+      // Proyectar algo abre la ventana de proyección si estaba cerrada (si no, "no pasa nada" en la pantalla)
+      if (item && !win.output && store.settings.autoOpenOutput !== false) createOutput('output');
+      if (item) { live.show(item, cmd.index || 0); addHistory(item); if (cmd.auto) live.auto({ op: 'start', ...cmd.auto }); } return !!item;
     }
     case 'auto': return live.auto(cmd);
     case 'attention': return live.callAttention();

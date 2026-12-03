@@ -81,6 +81,7 @@ export async function render(root) {
         field('Duración', select(s.transitionMs, [[200, '0.2 s'], [400, '0.4 s'], [700, '0.7 s'], [1000, '1 s'], [1500, '1.5 s']], v => set({ transitionMs: Number(v) }))),
         field('Líneas por diapositiva', select(s.linesPerSlide, [[0, 'Estrofa completa'], [2, '2 líneas'], [3, '3 líneas'], [4, '4 líneas'], [6, '6 líneas']], v => set({ linesPerSlide: Number(v) })))),
       h('div.grid2',
+        h('div', check(s.autoOpenOutput !== false, 'Abrir la ventana de proyección automáticamente al proyectar algo', v => set({ autoOpenOutput: v }))),
         h('div', check(s.videoMuted, 'Videos de fondo sin sonido', v => set({ videoMuted: v })),
           field('Volumen de videos', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s.videoVolume, onchange: e => set({ videoVolume: Number(e.target.value) }) }))),
         h('div', check(s.stageShowBackground, 'Mostrar miniatura del fondo en el monitor de escenario', v => set({ stageShowBackground: v })),
